@@ -419,6 +419,10 @@ merge has to look at even if it never builds for iOS:
   as a `Bool`, which throws `InexactError` for `existing` (`2`): the setting
   a julia without codegen runs with, as above.  Stock Julia fails the same
   way with `--pkgimages=existing`.
+- `test/threads_exec.jl` takes upstream master's fix (58bed0a372) for a race
+  in the test itself: an inner function assigned the outer one's `task`, so
+  the outer could fetch the wrong task and fail its `::Bool` assertion.
+  Interpreted, the window is wide enough to lose.
 - Without codegen, a code instance that an external `AbstractInterpreter`
   made, and whose source it gave the JIT (`jl_add_codeinst_to_jit`), runs
   that source in the interpreter.  `codegen-stubs.c`'s
