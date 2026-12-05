@@ -17,7 +17,7 @@ include $(JULIAHOME)/deps/llvm-ver.make
 #                                         framework with Headers/Modules —
 #                                         the app links against this one)
 #     libjulia-internal.framework/libjulia-internal
-#     libjulia-codegen.framework/libjulia-codegen
+#     libjulia-codegen.framework/libjulia-codegen  (only when IOS_CODEGEN=1)
 #     JuliaSysimage.framework/JuliaSysimage   (the baked sysimage, sys.dylib)
 #     libgmp.framework/libgmp
 #     ... one per dependency dylib ...

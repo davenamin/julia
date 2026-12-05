@@ -8,8 +8,11 @@ per-app when submitting to App Store Connect.
 Apps may not contain loose dylibs or symlinks — every dynamic library ships
 as its own single-binary framework under `Frameworks/` (see the top of
 `contrib/ios/Makefile`).  `build-xcframework.sh` emits one `.xcframework`
-per framework into `<output-dir>/xcframeworks/`.  In Xcode, **Embed & Sign
-every xcframework**; link only `Julia.xcframework` (the one with headers).
+per framework into `<output-dir>/xcframeworks/` and generates a local Swift
+Package manifest at `<output-dir>/Package.swift` (product `Julia`, bundling
+`JuliaInit` + every `.xcframework`).  In Xcode, either add `<output-dir>` as
+a local Swift Package and link the `Julia` product, or manually **Embed &
+Sign every xcframework** and link `Julia.xcframework` (the one with headers).
 
 ## Privacy manifests (done by the build)
 
@@ -51,8 +54,8 @@ names.
 
 *This is practical guidance, not legal advice.*
 
-The framework set bundles real cryptography: OpenSSL (TLS for libcurl) and
-libssh2 (SSH for LibGit2).  For the App Store Connect
+The framework set bundles real cryptography: OpenSSL (TLS for libcurl and
+libgit2) and libssh2 (SSH for LibGit2).  For the App Store Connect
 questions:
 
 - **"Is your app designed to use cryptography or does it contain or
@@ -93,7 +96,10 @@ counsel once.
   `julia_ios_init_with_paths` therefore defaults to **interpreter
   fallback**: sysimage-baked code runs natively, anything else interprets
   instead of crashing.  `julia_ios_enable_jit()` opts out (development
-  side-loading only — never ship it).  The simulator keeps the JIT.
+  side-loading only — never ship it).  On the simulator, the JIT is kept
+  only in `IOS_CODEGEN=1` builds; under the default `IOS_CODEGEN=0` (when
+  `libjulia-codegen.framework` is absent), `julia_ios_init_with_paths`
+  automatically selects interpreter fallback there too.
 - iOS enforces a strict per-process memory ceiling (Jetsam) and terminates
   apps that exceed it without warning.  On physical devices,
   `julia_ios_init_with_paths` seeds `jl_options.heap_size_hint` to 75% of
@@ -114,10 +120,12 @@ defaults **`IOS_CODEGEN = 0`** on iOS.  In this mode:
 - `contrib/ios/Makefile` verifies that neither `libLLVM.framework` nor
   `libjulia-codegen.framework` is emitted.
 
-This removes over 100 MB from the framework set and dramatically shortens
-device cross-builds.  For simulator development where you want the JIT
-enabled, build with `IOS_CODEGEN=1` (note that device and simulator slices
-combined into an XCFramework must agree on `IOS_CODEGEN`).
+This cuts the framework set by ~107 MB (measured at ~248 MB across 28
+frameworks on device with `IOS_CODEGEN=0`, vs ~355 MB across 30 frameworks
+with `IOS_CODEGEN=1`) and dramatically shortens device cross-builds.  For
+simulator development where you want the JIT enabled, build with
+`IOS_CODEGEN=1` (note that device and simulator slices combined into an
+XCFramework must agree on `IOS_CODEGEN`).
 
 ## Archives without a subprocess (done by the build)
 
@@ -263,7 +271,7 @@ CA bundle frozen at build time.
 | Stack | Backend | Roots |
 |---|---|---|
 | libcurl (`Downloads`, and Pkg through it) | OpenSSL, verifying with Apple SecTrust | system trust store |
-| libgit2 (`LibGit2`, git over HTTPS) | Secure Transport | system trust store |
+| libgit2 (`LibGit2`, git over HTTPS) | OpenSSL, verifying with Apple SecTrust | system trust store |
 
 curl gets there on its own: `deps/curl.mk` configures
 `--with-openssl --with-apple-sectrust` for `OS = Darwin`, and an iOS build is
@@ -271,10 +279,14 @@ one.  OpenSSL does the TLS; the certificate chain is handed to the system for
 the trust decision.  `NetworkOptions.ca_roots()` returns `nothing` on Apple
 platforms, so no CA file is supplied.
 
-libgit2 autodetects its HTTPS backend and prefers Secure Transport.
-`deps/libgit2.mk` names the backend explicitly anyway, so a change in that
-autodetection is a configure error rather than a silent fallback to a backend
-that needs a CA bundle nothing supplies.
+libgit2 uses the same design: `deps/libgit2.mk` configures
+`-DUSE_HTTPS=OpenSSL` (avoiding Apple's deprecated SecureTransport API) and
+applies `deps/patches/libgit2-ios-openssl-sectrust.patch`, which hands the
+peer certificate chain and target hostname from OpenSSL to Apple's
+`SecTrustEvaluateWithError` (`SecPolicyCreateSSL(true, host)`) unless custom
+CA locations were explicitly configured.  Both HTTPS stacks therefore speak
+TLS 1.3 via the bundled OpenSSL while validating against the device's system
+and MDM trust store.
 
 Two consequences worth knowing:
 
@@ -283,15 +295,11 @@ Two consequences worth knowing:
   up the device's trust store — MDM-installed roots included — for a list
   frozen at build time.
 - **None of this goes through App Transport Security.**  ATS governs
-  `NSURLSession` and `WKWebView`, not BSD sockets, so libcurl bypasses it.
-  That is permitted and needs no Info.plist exception, but the app does not
-  get ATS's TLS-version and cipher floors, and a plain `http://` URL fetched
-  from Julia will simply work.  If that matters, the enforcement has to be
-  yours.
-
-Secure Transport is deprecated by Apple (since iOS 13).  libgit2 still
-supports it; if a future libgit2 drops it, the replacement has to be chosen
-with the same question in mind — where the roots come from.
+  `NSURLSession` and `WKWebView`, not BSD sockets, so libcurl and libgit2
+  bypass it.  That is permitted and needs no Info.plist exception, but the
+  app does not get ATS's TLS-version and cipher floors, and a plain `http://`
+  URL fetched from Julia will simply work.  If that matters, the enforcement
+  has to be yours.
 
 ## Foreign calls from interpreted code (done by the build)
 
@@ -489,12 +497,19 @@ The build now automates the mechanical submission checks:
   it matches the slice's Mach-O platform (`IOS` or `IOSSIMULATOR`), and
   enforces that no GPL SuiteSparse frameworks (when `USE_GPL_LIBS=0`) or
   codegen/LLVM frameworks (when `IOS_CODEGEN=0`) were emitted.
-- **Bundle size**: `IOS_CODEGEN=0` (default) drops `libLLVM` and
-  `libjulia-codegen` completely, and `strip -S` strips DWARF after `dsymutil`
-  extracts the `.dSYM` bundles.
+- **Bundle size & SwiftPM packaging**: `IOS_CODEGEN=0` (default) drops
+  `libLLVM` and `libjulia-codegen` completely, `strip -S` strips DWARF after
+  `dsymutil` extracts the `.dSYM` bundles, and `build-xcframework.sh` emits a
+  `Package.swift` manifest validated in CI via `swift package dump-package`.
 
 Still keep in mind per app:
 
+- **Physical-device smoke test**: the simulator runs under macOS rules (JIT
+  and writable bundle succeed), so test on real hardware before submission.
+  `contrib/ios/SmokeApp/` provides a minimal SwiftUI + XCTest harness you can
+  drop into an Xcode project to verify W^X interpreter fallback, read-only
+  bundle behavior, Jetsam `heap_size_hint`, A-series CPU detection, Accelerate
+  timings, and stdlib smoke checks on device.
 - **Sampling profiler (`Profile`)**: on iOS, the private `_dyld_atfork_*`
   hooks in `src/signals-mach.c` are replaced by no-ops so the binary
   references no private APIs.  Avoid running Julia's sampling profiler
