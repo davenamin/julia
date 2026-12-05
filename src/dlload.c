@@ -462,35 +462,34 @@ JL_DLLEXPORT void *jl_load_dynamic_library(const char *modname, unsigned flags, 
     if (!abspath) {
         const char *leaf = strrchr(modname, '/');
         leaf = (leaf == NULL) ? modname : leaf + 1;
-        char *base = strdup(leaf);
-        if (base == NULL)
-            jl_throw(jl_memory_exception);
-        size_t blen = strlen(base);
-        if (blen > 6 && strcmp(base + blen - 6, ".dylib") == 0)
-            base[blen - 6] = '\0';
+        size_t blen = strlen(leaf);
+        if (blen > 6 && memcmp(leaf + blen - 6, ".dylib", 6) == 0)
+            blen -= 6;
         // strip trailing numeric version components: "libgit2.1.6" -> "libgit2"
-        while (1) {
-            char *dot = strrchr(base, '.');
-            if (dot == NULL || dot == base || dot[1] == '\0')
+        while (blen > 0) {
+            size_t dot = blen;
+            while (dot > 0 && leaf[dot - 1] != '.')
+                dot--;
+            if (dot <= 1 || dot == blen)
                 break;
-            const char *p = dot + 1;
-            while (*p >= '0' && *p <= '9')
+            size_t p = dot;
+            while (p < blen && leaf[p] >= '0' && leaf[p] <= '9')
                 p++;
-            if (*p != '\0')
+            if (p != blen)
                 break;
-            *dot = '\0';
+            blen = dot - 1;
         }
-        if (base[0] != '\0') {
+        if (blen > 0) {
             ios_trunc(&path, 0);
-            ios_printf(&path, "@loader_path/../%s.framework/%s", base, base);
+            ios_printf(&path, "@loader_path/../%.*s.framework/%.*s",
+                       (int)blen, leaf, (int)blen, leaf);
             ios_putc(0, &path);
             handle = jl_dlopen(path.buf, flags);
-        }
-        free(base);
-        if (handle) {
-            if (!(flags & JL_RTLD_NOLOAD))
-                jl_timing_puts(JL_TIMING_DEFAULT_BLOCK, jl_pathname_for_handle(handle));
-            goto success;
+            if (handle) {
+                if (!(flags & JL_RTLD_NOLOAD))
+                    jl_timing_puts(JL_TIMING_DEFAULT_BLOCK, jl_pathname_for_handle(handle));
+                goto success;
+            }
         }
     }
 #endif
