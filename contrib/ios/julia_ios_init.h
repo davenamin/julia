@@ -100,7 +100,10 @@ void julia_ios_set_paths(const char *resources_path,
 // during App Store review is a Guideline 2.1 rejection.  Sysimage-baked
 // code is unaffected (it runs natively); only non-baked code interprets.
 // Call julia_ios_enable_jit() beforehand to opt out (development only).
-// The simulator keeps the JIT.
+// On the SIMULATOR, the JIT is kept when libjulia-codegen.framework is
+// present (IOS_CODEGEN=1 builds); when built with the default IOS_CODEGEN=0
+// (no libjulia-codegen.framework alongside Julia.framework), interpreter
+// fallback is selected automatically there too.
 //
 // On PHYSICAL DEVICES this also sets jl_options.heap_size_hint to 75% of
 // os_proc_available_memory() when heap_size_hint is still 0, so the GC runs

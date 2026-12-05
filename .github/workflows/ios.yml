@@ -619,7 +619,7 @@ jobs:
                 -Wl,-rpath,"$stub_fw" \
                 contrib/ios/julia_ios_init.c \
                 contrib/ios/simulator-runtests.c -o "$RUNNER_TEMP/iostests-stub"
-          xcrun simctl spawn "$SIM_UDID" "$RUNNER_TEMP/selftest-stub" \
+          xcrun simctl spawn "$SIM_UDID" "$RUNNER_TEMP/selftest-stub" --default-mode \
                 "$stub_fw/Julia.framework" \
                 "$PWD/ios-out/julia-runtime-resources" \
                 "$RUNNER_TEMP/depot-stub"
@@ -668,6 +668,156 @@ jobs:
           name: ios-simulator-output
           path: ios-out
           if-no-files-found: warn
+
+  # End-to-end verification of the default non-codegen build (IOS_CODEGEN=0) on
+  # the simulator: builds the simulator slice with minimal LLVM and no
+  # libjulia-codegen, then boots the simulator and runs both default-mode
+  # selftest (verifying automatic interpreter fallback) and Tier 2.
+  ios-sim-nocodegen:
+    name: iOS simulator build + run (IOS_CODEGEN=0)
+    needs: host-build
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.run_ios_sim) ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.title, '[run-ios]')) ||
+      contains(github.event.head_commit.message, '[run-ios]')
+    runs-on: macos-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache dependency downloads
+        uses: actions/cache@v4
+        with:
+          path: deps/srccache
+          key: srccache-v2-${{ hashFiles('deps/*.version', 'deps/checksums/**') }}
+          restore-keys: srccache-v2-
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-path
+          echo "NPROC=$(sysctl -n hw.ncpu)" >> "$GITHUB_ENV"
+
+      - name: Configure the out-of-tree build
+        run: make O=build-ios-sim configure
+
+      - name: Cache the iOS dependency prefix
+        id: iosdeps
+        uses: actions/cache@v4
+        with:
+          path: build-ios-sim/usr
+          key: iosdeps-sim-cg0-${{ hashFiles('deps/*.version', 'deps/*.mk', 'deps/patches/**', 'deps/checksums/**', 'Make.inc') }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: host-usr
+          path: ${{ runner.temp }}
+      - name: Restore the host julia
+        run: |
+          tar -xzf "$RUNNER_TEMP/host-usr.tar.gz"
+          ./usr/bin/julia -e 'println("host julia restored: ", VERSION)'
+
+      - name: Mark the restored dependency prefix current
+        if: steps.iosdeps.outputs.cache-hit == 'true'
+        run: find build-ios-sim/usr ! -type l -exec touch {} +
+
+      - name: Re-install the stdlibs over the restored prefix
+        if: steps.iosdeps.outputs.cache-hit == 'true'
+        run: |
+          v="v$(cut -d. -f1-2 < VERSION)"
+          rm -rf "build-ios-sim/usr/manifest/$v" \
+                 "build-ios-sim/usr/share/julia/stdlib/$v"
+
+      - name: Build the simulator slice (IOS_CODEGEN=0)
+        id: build
+        env:
+          SLICES: iphonesimulator
+          IOS_CODEGEN: 0
+          IOS_STAGE_TESTS: 1
+        run: contrib/ios/ci-build-slice.sh "$PWD/ios-out" "$RUNNER_TEMP/ios-build.log"
+
+      - name: Save the iOS dependency prefix
+        if: steps.iosdeps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build-ios-sim/usr
+          key: ${{ steps.iosdeps.outputs.cache-primary-key }}
+
+      - name: Verify non-codegen simulator outputs
+        run: |
+          sz=$(stat -f%z build-ios-sim/usr/lib/julia/sys.dylib)
+          xcfw_sz=$(du -sh ios-out/xcframeworks | cut -f1)
+          echo "::notice::simulator (IOS_CODEGEN=0) sys.dylib = $((sz/1048576)) MB, xcframeworks total = $xcfw_sz"
+          sys=build-ios-sim/usr/lib/julia/sys.dylib
+          file "$sys"
+          lipo -archs "$sys" | grep -qx arm64 || { echo "not arm64"; exit 1; }
+          vtool -show-build-version "$sys" | tee /tmp/vtool.txt
+          grep -qi 'platform.*simulator' /tmp/vtool.txt \
+            || { echo "sys.dylib is not built for the iOS simulator"; exit 1; }
+          for gpl in libcholmod libklu_cholmod librbio libspqr libumfpack; do
+            if [ -d "ios-out/xcframeworks/$gpl.xcframework" ]; then
+              echo "::error::GPL SuiteSparse framework $gpl.xcframework must not be emitted"
+              exit 1
+            fi
+          done
+          for cg in libjulia-codegen libLLVM; do
+            if [ -d "ios-out/xcframeworks/$cg.xcframework" ]; then
+              echo "::error::codegen framework $cg.xcframework must not be emitted with IOS_CODEGEN=0"
+              exit 1
+            fi
+          done
+
+      - name: Build the self-test and test-suite harnesses
+        run: |
+          fw="$PWD/build-ios-sim/install/Frameworks"
+          xcrun --sdk iphonesimulator clang -arch arm64 -Wall \
+                -mios-simulator-version-min=16.4 \
+                -I contrib/ios -F "$fw" -framework Julia \
+                -Wl,-rpath,"$fw" \
+                contrib/ios/julia_ios_init.c \
+                contrib/ios/simulator-selftest.c -o "$PWD/selftest"
+          xcrun --sdk iphonesimulator clang -arch arm64 -Wall \
+                -mios-simulator-version-min=16.4 \
+                -I contrib/ios -F "$fw" -framework Julia \
+                -Wl,-rpath,"$fw" \
+                contrib/ios/julia_ios_init.c \
+                contrib/ios/simulator-runtests.c -o "$PWD/iostests"
+
+      - name: Boot a simulator
+        id: boot
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for r,v in d.items() if 'iOS' in r for x in v if x.get('isAvailable')))")
+          echo "using simulator $udid"
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+
+      - name: Run default-mode self-test (no libjulia-codegen / libLLVM)
+        run: |
+          xcrun simctl spawn "$SIM_UDID" "$PWD/selftest" --default-mode \
+                "$PWD/build-ios-sim/install/Frameworks/Julia.framework" \
+                "$PWD/ios-out/julia-runtime-resources" \
+                "$RUNNER_TEMP/depot"
+
+      - name: "Tier 2: Julia's test suite under the interpreter (IOS_CODEGEN=0)"
+        env:
+          TIER2_TESTS: "goto some ordering osutils version meta"
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/tier2-nocodegen.log"
+          env -u CI xcrun simctl spawn "$SIM_UDID" "$PWD/iostests" \
+              "$PWD/build-ios-sim/install/Frameworks/Julia.framework" \
+              "$PWD/ios-out/julia-runtime-resources" \
+              "$RUNNER_TEMP/depot-tests" ios interp $TIER2_TESTS 2>&1 | tee "$log"
+          want=$(printf '%s\n' $TIER2_TESTS | grep -c .)
+          grep -q "ios_runtests: $want/$want test set(s) passed" "$log" || {
+            echo "::error::non-codegen tier 2 exited 0 without reporting $want/$want passed"
+            exit 1
+          }
+
+      - name: Shut down the simulator
+        if: always()
+        run: xcrun simctl shutdown "${SIM_UDID:-booted}" || true
 
   ios-build:
     name: iOS device cross-build
