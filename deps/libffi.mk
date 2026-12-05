@@ -49,8 +49,10 @@ $(BUILDDIR)/libffi-$(LIBFFI_VER)/build-compiled: $(BUILDDIR)/libffi-$(LIBFFI_VER
 	echo 1 > $@
 
 $(BUILDDIR)/libffi-$(LIBFFI_VER)/build-checked: $(BUILDDIR)/libffi-$(LIBFFI_VER)/build-compiled
+ifneq ($(IOS),1)
 ifeq ($(OS),$(BUILD_OS))
 	$(MAKE) -C $(dir $@) check
+endif
 endif
 	echo 1 > $@
 

@@ -18,6 +18,9 @@ shift
 
 "$REAL_OBJCONV" "$@"
 
+_tmpdir=""
+trap 'rm -rf "$_tmpdir"' EXIT
+
 for arg in "$@"; do
     case "$arg" in
         *.renamed)
@@ -29,6 +32,7 @@ for arg in "$@"; do
                 _tmpdir=$(mktemp -d)
                 (cd "$_tmpdir" && ar x "$_archive" && rm "$_archive" && ar rcs "$_archive" *.o)
                 rm -rf "$_tmpdir"
+                _tmpdir=""
             fi
             ;;
     esac

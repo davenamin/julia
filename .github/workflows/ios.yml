@@ -382,7 +382,7 @@ jobs:
 
       # Before the dependency cache is restored, deliberately: `configure`
       # prompts on a non-empty BUILDROOT and there is no tty to answer it.
-      # build-xcframework.sh skips its own configure once Make.inc exists.
+      # build-xcframework.sh skips its own configure once Makefile exists.
       - name: Configure the out-of-tree build
         run: make O=build-ios-sim configure
 
@@ -520,7 +520,7 @@ jobs:
       - name: Run the self-test in the simulator
         run: |
           xcrun simctl spawn "$SIM_UDID" "$PWD/selftest" \
-                "$PWD/build-ios-sim/install/Frameworks" \
+                "$PWD/build-ios-sim/install/Frameworks/Julia.framework" \
                 "$PWD/ios-out/julia-runtime-resources" \
                 "$RUNNER_TEMP/depot"
 
@@ -547,7 +547,7 @@ jobs:
           for t in $TIER1_TESTS; do
             echo "::group::$t"
             if env -u CI xcrun simctl spawn "$SIM_UDID" "$PWD/iostests" \
-                 "$PWD/build-ios-sim/install/Frameworks" \
+                 "$PWD/build-ios-sim/install/Frameworks/Julia.framework" \
                  "$PWD/ios-out/julia-runtime-resources" \
                  "$RUNNER_TEMP/depot-tests" runtests jit "$t"
             then echo "PASS $t"
@@ -578,7 +578,7 @@ jobs:
           set -o pipefail
           log="$RUNNER_TEMP/tier2.log"
           env -u CI xcrun simctl spawn "$SIM_UDID" "$PWD/iostests" \
-              "$PWD/build-ios-sim/install/Frameworks" \
+              "$PWD/build-ios-sim/install/Frameworks/Julia.framework" \
               "$PWD/ios-out/julia-runtime-resources" \
               "$RUNNER_TEMP/depot-tests-interp" ios interp $TIER2_TESTS 2>&1 | tee "$log"
           # The driver reports 0 failures whether it ran every test set or none
@@ -651,7 +651,7 @@ jobs:
 
       # Before the dependency cache is restored, deliberately: `configure`
       # prompts on a non-empty BUILDROOT and there is no tty to answer it.
-      # build-xcframework.sh skips its own configure once Make.inc exists.
+      # build-xcframework.sh skips its own configure once Makefile exists.
       - name: Configure the out-of-tree build
         run: make O=build-ios-device configure
 

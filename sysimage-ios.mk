@@ -57,11 +57,8 @@ endif
 # top-level iOS gate which is itself evaluated even on non-IOS makes).
 IOS_LINKER = $(shell xcrun --sdk $(IOS_PLATFORM) -f clang 2>/dev/null)
 
-# Framework name for the sysimage install_name.  IOS_FRAMEWORK_NAME is the
-# variable contrib/ios and build-xcframework.sh pass around; FRAMEWORK_NAME
-# is Make.inc's macOS framework variable (default "Julia"), kept as the
-# fallback so a bare `make -f sysimage-ios.mk` still produces a sane id.
-IOS_FRAMEWORK_NAME ?= $(FRAMEWORK_NAME)
+# Framework name for the sysimage install_name, matching contrib/ios/Makefile.
+IOS_SYSIMAGE_FW ?= JuliaSysimage
 
 # Optional: extra Julia code baked into the iOS sysimage at stage 3.  Set
 # IOS_SYSIMAGE_EXTRA_JL=/abs/path/to/extras.jl (or a space-separated list of
@@ -234,7 +231,7 @@ $(build_private_libdir)/sysbase.ji: $(build_private_libdir)/basecompiler.ji $(JU
 # Keyed on sysbase.ji: rebake the image and they are regenerated against it.
 ifneq ($(IOS_SYSIMAGE_EXTRA_PROJECT),)
 IOS_EXTRAS_STAMP := $(IOS_BAKE_DEPOT)/.precompiled
-$(IOS_EXTRAS_STAMP): $(build_private_libdir)/sysbase.ji
+$(IOS_EXTRAS_STAMP): $(build_private_libdir)/sysbase.ji $(wildcard $(IOS_SYSIMAGE_EXTRA_PROJECT)/Project.toml $(IOS_SYSIMAGE_EXTRA_PROJECT)/Manifest.toml)
 	$(call check_host_julia)
 	@mkdir -p $(dir $@)
 	@$(call PRINT_JULIA, $(HOST_JULIA_ENV) $(HOST_JULIA) --sysimage $< \
@@ -272,7 +269,7 @@ IOS_STAGE3_COMPILE :=
 endif
 
 define sysimg_ios_builder
-$$(build_private_libdir)/sys$1-o.a : $$(build_private_libdir)/sysbase.ji $$(JULIAHOME)/contrib/generate_precompile.jl $$(JULIAHOME)/contrib/ios/sysimage_env_init.jl $$(IOS_EXTRAS_STAMP)
+$$(build_private_libdir)/sys$1-o.a : $$(build_private_libdir)/sysbase.ji $$(JULIAHOME)/contrib/generate_precompile.jl $$(JULIAHOME)/contrib/ios/sysimage_env_init.jl $$(IOS_EXTRAS_STAMP) $$(IOS_SYSIMAGE_EXTRA_JL)
 	$$(call check_host_julia)
 	@$$(call PRINT_JULIA, cd $$(JULIAHOME)/base && \
 	if ! $(HOST_JULIA_ENV) $(HOST_JULIA) $2 -C $(JULIA_CPU_TARGET) $$(HEAPLIM) \
@@ -312,4 +309,4 @@ $(build_private_libdir)/%.$(SHLIB_EXT): $(build_private_libdir)/%-o.a
 		$(WHOLE_ARCHIVE) $< $(NO_WHOLE_ARCHIVE) \
 		$(if $(findstring -debug,$(notdir $@)),-ljulia-internal-debug -ljulia-debug,-ljulia-internal -ljulia) \
 		-o $@)
-	@install_name_tool -id @rpath/$(IOS_FRAMEWORK_NAME).framework/$(notdir $@) $@
+	@install_name_tool -id @rpath/$(IOS_SYSIMAGE_FW).framework/$(IOS_SYSIMAGE_FW) $@

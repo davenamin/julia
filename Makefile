@@ -694,12 +694,12 @@ darwinframework:
 	$(MAKE) -C $(JULIAHOME)/contrib/mac/framework
 
 ios-framework:
-	$(MAKE) -C $(JULIAHOME)/contrib/ios IOS=1 framework
+	$(MAKE) -C $(JULIAHOME)/contrib/ios BUILDROOT=$(BUILDROOT) IOS=1 framework
 
 ios-xcframework:
 	$(MAKE) -C $(JULIAHOME)/contrib/ios IOS=1 xcframework \
-		IOS_DEVICE_FRAMEWORK=$(IOS_DEVICE_FRAMEWORK) \
-		IOS_SIM_FRAMEWORK=$(IOS_SIM_FRAMEWORK)
+		IOS_DEVICE_FRAMEWORKS=$(IOS_DEVICE_FRAMEWORKS) \
+		IOS_SIM_FRAMEWORKS=$(IOS_SIM_FRAMEWORKS)
 
 light-source-dist.tmp: $(BUILDROOT)/doc/_build/html/en/index.html
 ifneq ($(BUILDROOT),$(JULIAHOME))

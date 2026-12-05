@@ -14,7 +14,7 @@
 //         -F <install>/Frameworks -framework Julia \
 //         -Wl,-rpath,<install>/Frameworks \
 //         contrib/ios/simulator-selftest.c -o selftest
-//   xcrun simctl spawn booted ./selftest <install>/Frameworks <resources> <depot>
+//   xcrun simctl spawn booted ./selftest <install>/Frameworks/Julia.framework <resources> <depot>
 //
 // What running here does and does not prove is worth being precise about.
 // The simulator defines TARGET_OS_IPHONE, so `_OS_IOS_` is on and the
@@ -45,20 +45,20 @@ int main(int argc, char **argv)
 {
     if (argc < 3) {
         fprintf(stderr,
-                "usage: %s <framework-dir> <resources-dir> [writable-depot]\n",
+                "usage: %s <Julia.framework-path> <resources-dir> [writable-depot]\n",
                 argv[0]);
         return 2;
     }
-    const char *frameworks = argv[1];
-    const char *resources  = argv[2];
-    const char *depot      = (argc > 3) ? argv[3] : NULL;
+    const char *framework = argv[1];
+    const char *resources = argv[2];
+    const char *depot     = (argc > 3) ? argv[3] : NULL;
 
     // Mirrors an app launching on a device: the interpreter is the only
     // execution mode a device has, so select it here too rather than letting
     // the simulator's working JIT paper over a method the bake missed.
     julia_ios_set_interpreter_fallback();
 
-    if (julia_ios_init_with_paths(frameworks, resources, depot) != 0)
+    if (julia_ios_init_with_paths(framework, resources, depot) != 0)
         return fail("julia_ios_init_with_paths");
 
     printf("simulator-selftest: runtime initialized\n");
