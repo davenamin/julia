@@ -53,15 +53,16 @@ Almost every change is conditional on `IOS=1` in the build or on the
 | `deps/libffi.mk`, `deps/libffi.version`, `deps/checksums/libffi-*` | libffi, built for iOS only. |
 | `deps/patches/llvm-libunwind-ios-public-dyld-api.patch` | Replaces a private dyld call in libunwind with public API. |
 | `deps/tools/objconv-fix-alignment.sh` | Wrapper for the OpenBLAS ILP64 symbol-suffixing step; restores the archive member alignment Apple's linker requires. |
-| `stdlib/patches/Pkg-spawn-free-gzip.patch` | In-process gzip decompression for Pkg. |
+| `stdlib/patches/Pkg-spawn-free-gzip.patch` | In-process gzip and zstd decompression for Pkg. |
 | `stdlib/patches/LinearAlgebra-ios-accelerate.patch` | Forwards Apple's Accelerate over OpenBLAS on iOS. |
-| `contrib/ios/Makefile` | Bundles each built library as its own framework, signs them, generates dSYMs. |
-| `contrib/ios/build-xcframework.sh` | Builds both slices, combines them into xcframeworks, stages `julia-runtime-resources/`. |
-| `contrib/ios/julia_ios_init.{c,h}` | Embedding helper compiled into the app: sets the depot and load paths, locates the sysimage, initializes the runtime. |
+| `contrib/ios/Makefile` | Bundles each built library as its own framework, verifies load commands/platforms/exclusions, generates dSYMs, strips DWARF, and signs them. |
+| `contrib/ios/build-xcframework.sh` | Builds both slices, combines them into xcframeworks, stages `julia-runtime-resources/` (rejecting stray dylibs). |
+| `contrib/ios/ci-build-slice.sh` | CI wrapper around `build-xcframework.sh` with collapsible failure summaries. |
+| `contrib/ios/julia_ios_init.{c,h}` | Embedding helper compiled into the app: sets depot/load paths, Jetsam heap hint, locates the sysimage, initializes the runtime. |
 | `contrib/ios/sysimage_env_init.jl` | Preamble for sysimage builds that bake extra code or packages. |
 | `contrib/ios/check-host-paths.sh` | Audits shipped artifacts for build-machine paths. |
 | `contrib/ios/ci-checks.sh` | Structural checks that need no build; see [Testing](#testing). |
-| `contrib/ios/simulator-selftest.c` | Command-line embedder run in the simulator; exercises the interpreted foreign-call path and the BLAS report. |
+| `contrib/ios/simulator-selftest.c` | Command-line embedder run in the simulator; exercises interpreted foreign calls, BLAS/LAPACK, SuiteSparse_jll (no GPL), Zlib/Zstd, and Pkg in-process decompression. |
 | `contrib/ios/simulator-runtests.c`, `ios_runtests.jl` | Run Julia's own test suite in the simulator. |
 | `contrib/ios/test-gzip-inflate.jl`, `test-accelerate.jl` | Host-side tests of the two stdlib patches. |
 | `.github/workflows/ios.yml` | CI. |
@@ -73,12 +74,17 @@ Almost every change is conditional on `IOS=1` in the build or on the
   `USE_BINARYBUILDER := 0`, since there is no Fortran compiler and there are
   no prebuilt binaries for iOS; host compiler variables (`HOSTCC`,
   `HOST_CFLAGS`, and a `BUILDING_HOST_TOOLS` mode) for the pieces that must
-  run on the build machine; a framework-relative `LOADER_BUILD_DEP_LIBS`.
-  It also sets three defaults that are shipping decisions rather than
-  mechanics:
+  run on the build machine; `PKG_CONFIG_PATH` pointed at the iOS build
+  prefix; a framework-relative `LOADER_BUILD_DEP_LIBS`.  It also sets four
+  defaults that are shipping decisions rather than mechanics:
   - `IOS_VERSION_MIN ?= 16.4`, the first release with Accelerate's ILP64
     interface.
-  - `USE_GPL_LIBS ?= 0`, which leaves out the GPL parts of SuiteSparse.
+  - `USE_GPL_LIBS ?= 0`, which builds only the BSD-3 and LGPL parts of
+    SuiteSparse and excludes all five GPL libraries.
+  - `IOS_CODEGEN ?= 0`, which builds a minimal support-only LLVM and omits
+    `libLLVM` and `libjulia-codegen` (`cli/loader_lib.c` falls back to
+    `src/codegen-stubs.c`).  Set `IOS_CODEGEN=1` for simulator builds that
+    want the JIT.
   - `IOS_CPU_TARGET ?= apple-a11`, used for both `-mcpu` and
     `JULIA_CPU_TARGET`.  A cross-build has no host CPU to infer a target
     from, and naming a core lets the compiler emit instructions that older
@@ -91,10 +97,10 @@ Almost every change is conditional on `IOS=1` in the build or on the
 - `base/Makefile` — writes `const IOS = true|false` into `build_h.jl`.
 - `cli/Makefile` — builds the loader library only; iOS has no `julia`
   executable.
-- `src/Makefile` — compiles `interpreter-ccall.c`; names the LLVM link
-  libraries directly, because the `llvm-config` built for iOS cannot be run
-  to ask; links libffi; omits the linker flags that reference private dyld
-  symbols.
+- `src/Makefile` — compiles `interpreter-ccall.c`; skips `libjulia-codegen`
+  when `IOS_CODEGEN=0`; names the LLVM link libraries directly, because the
+  `llvm-config` built for iOS cannot be run to ask; links libffi; omits the
+  linker flags that reference private dyld symbols.
 - `sysimage-ios.mk` — described in the next section.
 
 ### The sysimage build
@@ -130,11 +136,16 @@ All dependencies build from source.  The changes are cross-compilation
 fixes:
 
 - Host tools are built with the host compiler: objconv, libwhich, GMP's
-  `CC_FOR_BUILD`, OpenBLAS's `getarch`, LLVM's native tools.
+  `CC_FOR_BUILD`, OpenBLAS's `getarch`, LLVM's native tools, and host-native
+  `libuv` (`deps/libuv.mk`) and `utf8proc` (`deps/utf8proc.mk`) staged under
+  `$(build_prefix)/host` for the host `flisp`.
 - CMake dependencies get `CMAKE_SYSTEM_NAME=iOS` and the matching
   `CMAKE_OSX_*` settings (`deps/tools/common.mk`).  LLVM uses its own iOS
-  toolchain file and the host build's tblgen, and does not build `sancov`,
-  whose source does not compile against current iPhoneOS SDKs.
+  toolchain file and the host build's tblgen, disables `sancov` (whose
+  source does not compile against current iPhoneOS SDKs), builds only
+  `AArch64` when `IOS_CODEGEN=1`, and builds/installs only the static
+  support libraries (`LLVMDemangle`, `LLVMSupport`, `LLVMTargetParser`) and
+  headers when `IOS_CODEGEN=0` (default).
 - LLVM's `HandleLLVMOptions.cmake` passes `-Wl,-z,defs` unless the system
   name is `Darwin`; an iOS build reports `iOS`, and Apple's linker has no
   `-z`.  `llvm-ios-no-z-defs` in `deps/tools/common.mk` adds `iOS` to that
@@ -145,9 +156,15 @@ fixes:
   `_dyld_find_unwind_sections` on `dladdr` and `getsectiondata` for iOS
   targets, because App Store validation rejects references to private
   symbols (ITMS-90338).
+- SuiteSparse (`deps/libsuitesparse.mk`): under `USE_GPL_LIBS=0`, builds
+  only the BSD-3 and LGPL components (`suitesparse_config`, `amd`, `btf`,
+  `camd`, `ccolamd`, `colamd`, `klu`, `ldl`) with `-DKLU_USE_CHOLMOD=OFF`
+  and removes any GPL libraries from `$(build_shlibdir)`.
 - OpenBLAS builds only its `shared` target (the tests cannot link when
   cross-compiling) and, with no Fortran compiler, uses its C LAPACK sources.
 - PCRE2 is built without its JIT.
+- zstd (`deps/zstd.mk`) is built as a shared library (`libzstd`) for iOS
+  using the cross toolchain.
 - curl is told `pipe2` is unavailable: the SDK's library stub has the symbol,
   but the header only declares it for newer deployment targets.
 - libgit2 names its HTTPS backend (`SecureTransport`) instead of relying on
@@ -181,28 +198,36 @@ directory is separate from `deps/patches/` because the two namespaces overlap
   containing a `ccall`; on iOS that requirement is kept only for `@cfunction`,
   which needs a code address C can call and so cannot work without code
   generation.  Types are passed the way codegen passes them, including
-  static-parameter substitution, `Ref{T}`, boxed values, structs by value,
-  variadic callees and `gc_safe` calls.  `Int128`/`UInt128`, `Float16` and
-  `VecElement` vectors have no libffi representation and raise an error
-  naming the reason.  Other platforms keep the original behaviour, including
-  raising before any argument is evaluated.
-- `jitlayers.cpp` — on device builds, raise a Julia error naming the method
-  when code generation is attempted, instead of faulting on memory that
-  cannot be made executable.
+  static-parameter substitution, `Ref{T}`, boxed values, concrete non-opaque
+  structs (immutable or mutable) by value, pointer-free struct returns,
+  variadic callees with C default promotions, trailing `:foreigncall` GC
+  roots, and `gc_safe` calls.  `Int128`/`UInt128`, `Float16`, non-pointerfree
+  struct returns, atomic/inline-Union fields, and `VecElement` vectors raise
+  an error naming the reason.  Other platforms keep the original behaviour,
+  including raising before any argument is evaluated.
+- `jitlayers.cpp` — on device builds with `IOS_CODEGEN=1`, raise a Julia
+  error naming the method (`JL_NORETURN`) when code generation is attempted,
+  instead of faulting on memory that cannot be made executable.  (With the
+  default `IOS_CODEGEN=0`, `libjulia-codegen` is omitted altogether and
+  `src/codegen-stubs.c` handles the fallback.)
 - `processor_arm.cpp` — on iOS, detect CPU features from the
   `hw.optional.arm.FEAT_*` sysctls.  The macOS path assumes at least an M1,
   which is wrong on a phone.  The detected set gates sysimage loading as well
   as multiversioned dispatch, so it includes the architecture-level features
-  LLVM models and derives them from the extensions each level mandates.
+  LLVM models and derives them from the extensions each level mandates
+  (including `apple-a15`).
 - `signals-mach.c` — on iOS, the private keymgr and dyld hooks are replaced
-  by no-op stand-ins, so the binary references no private symbols.
+  by no-op stand-ins, so the binary references no private symbols.  (Caveat:
+  because `_dyld_atfork_*` locks are unavailable, avoid using Julia's
+  sampling profiler concurrently with `dlopen` on iOS.)
 - `sys.c` — does not include `<sys/ptrace.h>`, which the iOS SDK lacks.
 - `gf.c` — under `--compile=min`, a method's baked unspecialized code is used
-  in preference to interpreting it; pick an entry that is valid in the
-  current world rather than the newest one.  An image built with
-  `--compile=all` carries entries inferred during bootstrap that have since
-  expired, and running one ends in a trap.  This is what makes
-  `IOS_SYSIMAGE_COMPILE_ALL=1` usable.
+  in preference to interpreting it; scan `unspecmi->cache` for an entry with
+  `owner == jl_nothing` valid in the current world and propagate its
+  `[min_world, max_world]` range.  An image built with `--compile=all`
+  carries entries inferred during bootstrap that have since expired, and
+  running one ends in a trap.  This is what makes `IOS_SYSIMAGE_COMPILE_ALL=1`
+  usable.
 - `julia.h` — includes `julia_version.h` with quotes, so the header resolves
   beside `julia.h` inside a framework's `Headers/`.
 
@@ -214,10 +239,10 @@ directory is separate from `deps/patches/` because the two namespaces overlap
   by piping it through a bundled executable.  The patch routes all archive
   reads (`unpack`, `download_verify_unpack`, `verify_archive_tree_hash`,
   `Registry.uncompress_registry`) through one function, `open_tarball`, which
-  decompresses gzip in-process with zlib when no process can be spawned, and
-  stops Pkg asking servers for zstd in that case.  Creating archives, and
-  reading formats other than gzip, still need a subprocess and fail with an
-  error that says so.
+  decompresses gzip (zlib via `Zlib_jll`) and zstd (libzstd via `Zstd_jll`)
+  in-process when no process can be spawned.  Creating archives, and reading
+  other formats (`xz`, `bzip2`, `lz4`), still need a subprocess and fail with
+  an error that says so.
 - `stdlib/patches/LinearAlgebra-ios-accelerate.patch` — adds
   `BLAS.forward_accelerate!` and `BLAS.report`, and forwards Accelerate over
   OpenBLAS when LinearAlgebra loads on iOS.  OpenBLAS remains the complete
@@ -234,6 +259,8 @@ merge has to look at even if it never builds for iOS:
 - `--target`, an added command-line option and `JLOptions` field.
 - The `gf.c` world check.
 - The `julia.h` include form.
+- The `deps/libsuitesparse.mk` `USE_GPL_LIBS=0` project subset and
+  `$(build_shlibdir)` cleanup fix.
 - The external-stdlib patch step, and so the two patches themselves: the Pkg
   in-process path exists everywhere and is selected by `Base.IOS` or
   `JULIA_PKG_NO_SUBPROCESS=1`; `BLAS.forward_accelerate!` and `BLAS.report`
@@ -257,14 +284,24 @@ because the expensive pieces are shared:
    iOS build restates something the ordinary build computes.  `macos-checks`
    runs the part that needs the iOS SDK.
 2. **`host-build`** builds the host julia on macOS, runs the tests that need
-   an executable — the two stdlib patches, the single-process test driver,
-   and a `--compile=all` image under `--compile=min` for the `gf.c` change —
-   and publishes `usr/` for the iOS jobs, which need it for the sysimage.
-3. **`ios-sim`** builds the simulator slice and runs it under `simctl spawn`.
-4. **`ios-build`** builds the device slice and checks the artifacts.
+   an executable — the two stdlib patches (gzip + zstd and Accelerate), the
+   single-process test driver, and a `--compile=all` image under
+   `--compile=min` for the `gf.c` change — and publishes `usr/` (plus the
+   clang static analyzer plugins) for the iOS jobs.
+3. **`ios-sim`** builds the simulator slice (`IOS_CODEGEN=1`), verifies no
+   GPL SuiteSparse frameworks were emitted, runs `simulator-selftest` (17
+   interpreted `ccall`s, BLAS/LAPACK, `SuiteSparse_jll`, `Zlib_jll`/`Zstd_jll`,
+   and in-process Pkg gzip+zstd decompression), runs Tier 1 (JIT) and Tier 2
+   (interpreter), verifies **codegen-stub mode** (running `selftest` and
+   Tier 2 with `libjulia-codegen.framework` and `libLLVM.framework` removed),
+   and runs `make -C src analyze` over the iOS configuration.
+4. **`ios-build`** builds the device slice with the default `IOS_CODEGEN=0`
+   and verifies the artifacts (arm64 `IOS` platform, no GPL SuiteSparse, no
+   `libjulia-codegen`/`libLLVM`).
 
 The two iOS jobs take hours and are opt-in: start them from the Actions tab,
-or put `[run-ios]` in the commit message of a push.
+put `[run-ios]` in a PR title, or put `[run-ios]` in the commit message of a
+push.
 
 The simulator is the only place iOS-targeted code executes in CI, and what
 it shows has a boundary.  It defines `TARGET_OS_IPHONE`, so everything behind
@@ -309,11 +346,15 @@ of `loading`) cannot run on iOS and are not part of either selection.
   cache needs a subprocess, so `julia_ios_init_with_paths` restricts loading
   to cache files that already exist; none are shipped, and the stdlibs
   outside the sysimage (Test, Printf, Dates, …) load from source too.
-- Pkg can read gzip archives but not zstd ones.  It does not request zstd
-  from servers on iOS, but a registry or artifact copied into the bundle as
-  `.tar.zst` from a desktop depot will not be readable; ship it unpacked or
-  as `.tar.gz`.
-- Sparse factorizations are absent, following `USE_GPL_LIBS = 0`.
+- Pkg can read gzip and zstd archives in-process, but other formats (`xz`,
+  `bzip2`, `lz4`) and archive creation (`PlatformEngines.package`) still
+  require a subprocess.
+- Sparse factorizations (CHOLMOD, UMFPACK, SPQR) are absent, following
+  `USE_GPL_LIBS = 0` (the non-GPL SuiteSparse libraries — AMD, KLU, LDL, etc.
+  — remain available).
+- Sampling profiling (`Profile`) concurrently with `dlopen` is unsafe on iOS
+  because the private `_dyld_atfork_*` locks are stubbed out to satisfy App
+  Store symbol checks.
 - The sysimage contains the build tree's absolute paths for the source files
   it was built from; Julia records those by design and rewrites them only
   for display.  Build from a directory with no username in it if that
@@ -332,6 +373,6 @@ area in the order of this file.  To move it:
 3. Compare `sysimage-ios.mk` with the new `sysimage.mk` for added stages or
    flags, and `LOADER_BUILD_DEP_LIBS` in `Make.inc` with the generic
    definition above it.
-4. Push with `[run-ios]`: the dependency builds are cached on the contents
-   of `deps/` and `Make.inc`, so the first run after a rebase rebuilds LLVM
-   for both slices.
+4. Push with `[run-ios]` (or trigger via Actions): the dependency builds are
+   cached on the contents of `deps/` and `Make.inc`, so the first run after
+   a rebase rebuilds LLVM for both slices.
