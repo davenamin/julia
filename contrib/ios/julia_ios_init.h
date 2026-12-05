@@ -102,6 +102,12 @@ void julia_ios_set_paths(const char *resources_path,
 // Call julia_ios_enable_jit() beforehand to opt out (development only).
 // The simulator keeps the JIT.
 //
+// On PHYSICAL DEVICES this also sets jl_options.heap_size_hint to 75% of
+// os_proc_available_memory() when heap_size_hint is still 0, so the GC runs
+// proactively before iOS's Jetsam kills the app for exceeding its per-process
+// memory ceiling.  Set jl_options.heap_size_hint yourself beforehand to
+// override it.
+//
 // On BOTH device and simulator it also lowers jl_options.use_compiled_modules
 // from YES to EXISTING, so `using` never invokes the precompiler: generating
 // a cache file spawns `Base.julia_cmd()`, and an app bundle has no julia
