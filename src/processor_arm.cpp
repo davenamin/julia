@@ -815,7 +815,9 @@ static NOINLINE std::pair<uint32_t,FeatureList<feature_sz>> _get_host_cpu()
     // `-C` list naming specific chips can still match.  The feature set is
     // what actually gates the dispatch; this only labels it.
     uint32_t cpu = (uint32_t)CPU::apple_a7;
-    if (ios_has_all(features, Feature::apple_m1))
+    if (ios_has_all(features, Feature::apple_a15))
+        cpu = (uint32_t)CPU::apple_a15;
+    else if (ios_has_all(features, Feature::apple_m1))
         cpu = (uint32_t)CPU::apple_m1;
     else if (ios_has_all(features, Feature::apple_a13))
         cpu = (uint32_t)CPU::apple_a13;

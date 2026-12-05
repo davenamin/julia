@@ -3661,10 +3661,17 @@ jl_code_instance_t *jl_compile_method_internal(jl_method_instance_t *mi, size_t 
                 // expire once the callee is defined.  Running that entry in a
                 // later world reaches the trap when the call does return.
                 jl_code_instance_t *unspec = jl_atomic_load_relaxed(&unspecmi->cache);
-                while (unspec && !(jl_atomic_load_relaxed(&unspec->min_world) <= world &&
-                                   world <= jl_atomic_load_relaxed(&unspec->max_world)))
-                    unspec = jl_atomic_load_relaxed(&unspec->next);
-                if (unspec && jl_atomic_load_acquire(&unspec->invoke) != NULL) {
+                size_t min_world = 1, max_world = ~(size_t)0;
+                for (; unspec; unspec = jl_atomic_load_relaxed(&unspec->next)) {
+                    if (unspec->owner != jl_nothing)
+                        continue;
+                    min_world = jl_atomic_load_relaxed(&unspec->min_world);
+                    max_world = jl_atomic_load_relaxed(&unspec->max_world);
+                    if (min_world <= world && world <= max_world &&
+                            jl_atomic_load_acquire(&unspec->invoke) != NULL)
+                        break;
+                }
+                if (unspec) {
                     uint8_t specsigflags;
                     jl_callptr_t invoke;
                     void *fptr;
@@ -3673,7 +3680,7 @@ jl_code_instance_t *jl_compile_method_internal(jl_method_instance_t *mi, size_t 
                     jl_svec_t *edges = jl_emptysvec;
                     jl_code_instance_t *codeinst = jl_new_codeinst(mi, jl_nothing,
                         (jl_value_t*)jl_any_type, (jl_value_t*)jl_any_type, NULL, NULL,
-                        0, 1, ~(size_t)0, 0, jl_nothing, di, edges);
+                        0, min_world, max_world, 0, jl_nothing, di, edges);
                     codeinst->rettype_const = unspec->rettype_const;
                     jl_atomic_store_relaxed(&codeinst->specptr.fptr, fptr);
                     jl_atomic_store_relaxed(&codeinst->invoke, invoke);
