@@ -234,7 +234,7 @@ jobs:
         run: |
           ./usr/bin/julia --startup-file=no -e '
             using Pkg
-            for f in (:can_spawn, :open_tarball)
+            for f in (:can_spawn, :open_tarball, :GzipInflateStream, :ZstdDecompressStream)
                 isdefined(Pkg.PlatformEngines, f) || error("Pkg.PlatformEngines.$f missing")
             end
             using LinearAlgebra
@@ -245,7 +245,7 @@ jobs:
 
       # These need a runnable REPL, and the iOS build produces no executable
       # (EXE := in Make.inc), so this is the only stage that can run them.
-      - name: Spawn-free gzip
+      - name: Spawn-free gzip and zstd
         run: ./usr/bin/julia --startup-file=no contrib/ios/test-gzip-inflate.jl
 
       - name: Accelerate forwarding
@@ -361,6 +361,7 @@ jobs:
     needs: host-build
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.run_ios_sim) ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.title, '[run-ios]')) ||
       contains(github.event.head_commit.message, '[run-ios]')
     runs-on: macos-latest
     timeout-minutes: 360
@@ -387,14 +388,14 @@ jobs:
         run: make O=build-ios-sim configure
 
       # Keyed on what feeds the dependency build and nothing else, so editing
-      # src/ still hits it.  LLVM from source is the multi-hour step this
-      # exists to skip.
+      # src/ still hits it.  Includes `cg1` so IOS_CODEGEN=1 (simulator) never
+      # collides with IOS_CODEGEN=0 (device).
       - name: Cache the iOS dependency prefix
         id: iosdeps
         uses: actions/cache@v4
         with:
           path: build-ios-sim/usr
-          key: iosdeps-sim-${{ hashFiles('deps/*.version', 'deps/*.mk', 'deps/patches/**', 'deps/checksums/**', 'Make.inc') }}
+          key: iosdeps-sim-cg1-${{ hashFiles('deps/*.version', 'deps/*.mk', 'deps/patches/**', 'deps/checksums/**', 'Make.inc') }}
 
       - uses: actions/download-artifact@v4
         with:
@@ -431,28 +432,19 @@ jobs:
           rm -rf "build-ios-sim/usr/manifest/$v" \
                  "build-ios-sim/usr/share/julia/stdlib/$v"
 
+      # Simulator builds with IOS_CODEGEN=1 so Tier 1 (JIT) and full codegen
+      # static analysis can run; codegen-stub mode (matching the device default)
+      # is verified separately below by removing libjulia-codegen and libLLVM.
       - name: Build the simulator slice
         id: build
         env:
           SLICES: iphonesimulator
+          IOS_CODEGEN: 1
           # Stage test/ into the resources tree so the two test-suite steps
           # below have something to run.  Off by default: a shipping app has
           # no reason to carry the suite.
           IOS_STAGE_TESTS: 1
-        # Under -j the failing command is thousands of lines above the end of
-        # the log, so on failure repeat the first errors where they can be read.
-        run: |
-          set -o pipefail
-          log="$RUNNER_TEMP/ios-build.log"
-          if ! contrib/ios/build-xcframework.sh "$PWD/ios-out" 2>&1 | tee "$log"; then
-            echo "::group::first failing make targets, with the output before each"
-            grep -v 'Waiting for unfinished jobs' "$log" | grep -n -m 3 -B 30 -E 'make(\[[0-9]+\])?: \*\*\* ' || true
-            echo "::endgroup::"
-            echo "::group::compiler and configure errors"
-            grep -E -A 3 '(^|[^-])error: |fatal error|configure: error|CMake Error|^ld: [^w]|Undefined symbols' "$log" | awk '!seen[$0]++' | head -80 || true
-            echo "::endgroup::"
-            exit 1
-          fi
+        run: contrib/ios/ci-build-slice.sh "$PWD/ios-out" "$RUNNER_TEMP/ios-build.log"
 
       # The cache action only saves when the whole job passes, so a failure in
       # a later step would throw away hours of dependency build.  Save as soon
@@ -464,19 +456,23 @@ jobs:
           path: build-ios-sim/usr
           key: ${{ steps.iosdeps.outputs.cache-primary-key }}
 
-      - name: Sysimage size
+      - name: Verify simulator outputs (no GPL libs, arm64 simulator Mach-O)
         run: |
           sz=$(stat -f%z build-ios-sim/usr/lib/julia/sys.dylib)
-          echo "::notice::simulator sys.dylib = $((sz/1048576)) MB"
-
-      - name: Sysimage is an iOS-simulator arm64 Mach-O
-        run: |
+          xcfw_sz=$(du -sh ios-out/xcframeworks | cut -f1)
+          echo "::notice::simulator sys.dylib = $((sz/1048576)) MB, xcframeworks total = $xcfw_sz"
           sys=build-ios-sim/usr/lib/julia/sys.dylib
           file "$sys"
           lipo -archs "$sys" | grep -qx arm64 || { echo "not arm64"; exit 1; }
           vtool -show-build-version "$sys" | tee /tmp/vtool.txt
           grep -qi 'platform.*simulator' /tmp/vtool.txt \
             || { echo "sys.dylib is not built for the iOS simulator"; exit 1; }
+          for gpl in libcholmod libklu_cholmod librbio libspqr libumfpack; do
+            if [ -d "ios-out/xcframeworks/$gpl.xcframework" ]; then
+              echo "::error::GPL SuiteSparse framework $gpl.xcframework must not be emitted"
+              exit 1
+            fi
+          done
 
       # No app bundle and no Xcode project: `simctl spawn` runs a plain Mach-O
       # built for the simulator platform.  julia_ios_init.c is compiled by the
@@ -516,13 +512,21 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
 
       # The payoff: iOS-targeted libjulia, an iOS-targeted sysimage, and every
-      # ccall in the self-test going through libffi in the interpreter.
+      # ccall in the self-test going through libffi in the interpreter, plus
+      # SuiteSparse_jll (no GPL), Zlib/Zstd, LinearAlgebra, and init env checks.
       - name: Run the self-test in the simulator
         run: |
           xcrun simctl spawn "$SIM_UDID" "$PWD/selftest" \
                 "$PWD/build-ios-sim/install/Frameworks/Julia.framework" \
                 "$PWD/ios-out/julia-runtime-resources" \
                 "$RUNNER_TEMP/depot"
+
+      - name: Run in-process Pkg decompression (gzip + zstd) in the simulator
+        run: |
+          xcrun simctl spawn "$SIM_UDID" "$PWD/selftest" --pkg-decompress \
+                "$PWD/build-ios-sim/install/Frameworks/Julia.framework" \
+                "$PWD/ios-out/julia-runtime-resources" \
+                "$RUNNER_TEMP/depot-pkg"
 
       # Tier 1: upstream's own runner, against the staged tree, with the JIT
       # on.  One invocation per test name, because test/runtests.jl only
@@ -590,6 +594,46 @@ jobs:
             exit 1
           }
 
+      # Verify the device-default codegen-stub mode (IOS_CODEGEN=0) for real in
+      # the simulator: copy the Frameworks dir, remove libjulia-codegen and
+      # libLLVM completely, and run both the self-test and Tier 2 against it.
+      - name: "Codegen-stub mode (no libjulia-codegen / libLLVM)"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.boot.outcome == 'success' }}
+        env:
+          STUB_TESTS: "goto some ordering osutils version meta"
+        run: |
+          set -o pipefail
+          stub_fw="$RUNNER_TEMP/fw-stub"
+          rm -rf "$stub_fw"
+          cp -R "$PWD/build-ios-sim/install/Frameworks" "$stub_fw"
+          rm -rf "$stub_fw/libjulia-codegen.framework" "$stub_fw/libLLVM.framework"
+          xcrun --sdk iphonesimulator clang -arch arm64 -Wall \
+                -mios-simulator-version-min=16.4 \
+                -I contrib/ios -F "$stub_fw" -framework Julia \
+                -Wl,-rpath,"$stub_fw" \
+                contrib/ios/julia_ios_init.c \
+                contrib/ios/simulator-selftest.c -o "$RUNNER_TEMP/selftest-stub"
+          xcrun --sdk iphonesimulator clang -arch arm64 -Wall \
+                -mios-simulator-version-min=16.4 \
+                -I contrib/ios -F "$stub_fw" -framework Julia \
+                -Wl,-rpath,"$stub_fw" \
+                contrib/ios/julia_ios_init.c \
+                contrib/ios/simulator-runtests.c -o "$RUNNER_TEMP/iostests-stub"
+          xcrun simctl spawn "$SIM_UDID" "$RUNNER_TEMP/selftest-stub" \
+                "$stub_fw/Julia.framework" \
+                "$PWD/ios-out/julia-runtime-resources" \
+                "$RUNNER_TEMP/depot-stub"
+          log="$RUNNER_TEMP/tier2-stub.log"
+          env -u CI xcrun simctl spawn "$SIM_UDID" "$RUNNER_TEMP/iostests-stub" \
+              "$stub_fw/Julia.framework" \
+              "$PWD/ios-out/julia-runtime-resources" \
+              "$RUNNER_TEMP/depot-stub-tests" ios interp $STUB_TESTS 2>&1 | tee "$log"
+          want=$(printf '%s\n' $STUB_TESTS | grep -c .)
+          grep -q "ios_runtests: $want/$want test set(s) passed" "$log" || {
+            echo "::error::codegen-stub tier 2 exited 0 without reporting $want/$want passed"
+            exit 1
+          }
+
       # The same analyzers upstream runs on its own configuration (clang
       # static analyzer, the GC rooting checker, clang-tidy), over every
       # translation unit as the iOS build compiles it -- which is the only way
@@ -601,7 +645,7 @@ jobs:
           log="$PWD/ios-out/ios-analyze.log"
           # No --output-sync: make older than 4.0, which macOS ships, rejects it.
           if ! make -C build-ios-sim/src -k -j "$NPROC" \
-                 IOS=1 IOS_PLATFORM=iphonesimulator analyze > "$log" 2>&1; then
+                 IOS=1 IOS_PLATFORM=iphonesimulator IOS_CODEGEN=1 analyze > "$log" 2>&1; then
             echo "::group::analyzer errors"
             sed $'s/\x1b\\[[0-9;]*m//g' "$log" \
               | grep -E 'error: |\*\*\* |is missing' | awk '!seen[$0]++' | head -150 > "$log.errors" || true
@@ -630,6 +674,7 @@ jobs:
     needs: host-build
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.run_ios_build) ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.title, '[run-ios]')) ||
       contains(github.event.head_commit.message, '[run-ios]')
     runs-on: macos-latest
     timeout-minutes: 360
@@ -660,7 +705,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build-ios-device/usr
-          key: iosdeps-device-${{ hashFiles('deps/*.version', 'deps/*.mk', 'deps/patches/**', 'deps/checksums/**', 'Make.inc') }}
+          key: iosdeps-device-cg0-${{ hashFiles('deps/*.version', 'deps/*.mk', 'deps/patches/**', 'deps/checksums/**', 'Make.inc') }}
 
       - uses: actions/download-artifact@v4
         with:
@@ -684,28 +729,28 @@ jobs:
           rm -rf "build-ios-device/usr/manifest/$v" \
                  "build-ios-device/usr/share/julia/stdlib/$v"
 
+      # Device builds with default IOS_CODEGEN=0 (codegen-stub mode: no
+      # libjulia-codegen, no libLLVM, minimal LLVM support-only build).
       - name: Build the device slice
         env:
           SLICES: iphoneos
-        # Under -j the failing command is thousands of lines above the end of
-        # the log, so on failure repeat the first errors where they can be read.
-        run: |
-          set -o pipefail
-          log="$RUNNER_TEMP/ios-build.log"
-          if ! contrib/ios/build-xcframework.sh "$PWD/ios-out" 2>&1 | tee "$log"; then
-            echo "::group::first failing make targets, with the output before each"
-            grep -v 'Waiting for unfinished jobs' "$log" | grep -n -m 3 -B 30 -E 'make(\[[0-9]+\])?: \*\*\* ' || true
-            echo "::endgroup::"
-            echo "::group::compiler and configure errors"
-            grep -E -A 3 '(^|[^-])error: |fatal error|configure: error|CMake Error|^ld: [^w]|Undefined symbols' "$log" | awk '!seen[$0]++' | head -80 || true
-            echo "::endgroup::"
-            exit 1
-          fi
+        run: contrib/ios/ci-build-slice.sh "$PWD/ios-out" "$RUNNER_TEMP/ios-build.log"
 
-      # A wrong-architecture object is the failure mode --target exists to
-      # prevent, and it stays silent until the app refuses to launch.
-      - name: Sysimage is an iOS arm64 Mach-O
+      - name: Save the iOS dependency prefix
+        if: steps.iosdeps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build-ios-device/usr
+          key: ${{ steps.iosdeps.outputs.cache-primary-key }}
+
+      # A wrong-architecture object, a stray GPL SuiteSparse library, or a
+      # stray codegen/LLVM framework must fail the build here rather than
+      # shipping in an App Store archive.
+      - name: Verify device outputs (no GPL libs, no codegen/LLVM, arm64 iOS Mach-O)
         run: |
+          sz=$(stat -f%z build-ios-device/usr/lib/julia/sys.dylib)
+          xcfw_sz=$(du -sh ios-out/xcframeworks | cut -f1)
+          echo "::notice::device sys.dylib = $((sz/1048576)) MB, xcframeworks total = $xcfw_sz"
           sys=build-ios-device/usr/lib/julia/sys.dylib
           file "$sys"
           lipo -archs "$sys" | grep -qx arm64 || { echo "not arm64"; exit 1; }
@@ -715,6 +760,18 @@ jobs:
           # build must not satisfy the device job.
           grep -qiE 'platform[[:space:]]+ios[[:space:]]*$' /tmp/vtool.txt \
             || { echo "sys.dylib is not built for iOS"; exit 1; }
+          for gpl in libcholmod libklu_cholmod librbio libspqr libumfpack; do
+            if [ -d "ios-out/xcframeworks/$gpl.xcframework" ]; then
+              echo "::error::GPL SuiteSparse framework $gpl.xcframework must not be emitted"
+              exit 1
+            fi
+          done
+          for cg in libjulia-codegen libLLVM; do
+            if [ -d "ios-out/xcframeworks/$cg.xcframework" ]; then
+              echo "::error::codegen framework $cg.xcframework must not be emitted with IOS_CODEGEN=0"
+              exit 1
+            fi
+          done
 
       - uses: actions/upload-artifact@v4
         if: always()
