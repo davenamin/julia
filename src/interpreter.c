@@ -377,12 +377,21 @@ static jl_value_t *eval_value(jl_value_t *e, interpreter_state *s)
             gc_safe = jl_datatype_nfields(cct) > 2 && jl_field_type(cct, 2) == (jl_value_t*)jl_bool_type &&
                 *(uint8_t*)((char*)jlcc + jl_field_offset(cct, 2)) != 0;
         }
-        size_t nccallargs = jl_is_svec(at) ? jl_svec_len(at) : 0;
-        // Roots: the callee and its library, the arguments, and the
-        // static-parameter-substituted rt and at.
+        if (!jl_is_symbol((jl_value_t*)cc))
+            jl_error("ccall: malformed calling convention");
+        if (!jl_is_svec(at))
+            jl_error("ccall: unresolved argument-type list");
+        size_t nccallargs = jl_svec_len(at);
+        if (nargs < 5 + nccallargs)
+            jl_error("ccall: malformed foreigncall expression");
+        size_t nroots = nargs - 5 - nccallargs;
+        // Roots: the callee and its library, the arguments, any trailing
+        // GC roots emitted by lowering, and the static-parameter-substituted
+        // rt and at.
         jl_value_t **argv;
-        JL_GC_PUSHARGS(argv, nccallargs + 4);
+        JL_GC_PUSHARGS(argv, nccallargs + nroots + 4);
         jl_value_t **callargs = argv + 2;
+        jl_value_t **rootargs = callargs + nccallargs;
         jl_value_t *callee = args[0];
         if (jl_is_expr(callee) && ((jl_expr_t*)callee)->head == jl_symbol("tuple")) {
             // A name, looked up in the given library or else in the process.
@@ -398,6 +407,11 @@ static jl_value_t *eval_value(jl_value_t *e, interpreter_state *s)
         }
         for (size_t i = 0; i < nccallargs; i++)
             callargs[i] = eval_value(args[5 + i], s);
+        for (size_t i = 0; i < nroots; i++) {
+            jl_value_t *r = args[5 + nccallargs + i];
+            if (!jl_is_long(r))
+                rootargs[i] = eval_value(r, s);
+        }
 
         // Substitute this method's static parameters into the declared types,
         // as codegen does (src/ccall.cpp).  Inside a `where {T}` method they
@@ -409,7 +423,7 @@ static jl_value_t *eval_value(jl_value_t *e, interpreter_state *s)
             if (jl_is_unionall((jl_value_t*)env)) {
                 if (jl_has_typevar_from_unionall(rt, env)) {
                     rt = jl_instantiate_type_in_env(rt, env, jl_svec_data(s->sparam_vals));
-                    callargs[nccallargs] = rt;
+                    rootargs[nroots] = rt;
                 }
                 jl_svec_t *at2 = NULL;
                 for (size_t i = 0; i < nccallargs; i++) {
@@ -418,7 +432,7 @@ static jl_value_t *eval_value(jl_value_t *e, interpreter_state *s)
                         continue;
                     if (at2 == NULL) {
                         at2 = jl_svec_copy((jl_svec_t*)at);
-                        callargs[nccallargs + 1] = (jl_value_t*)at2;
+                        rootargs[nroots + 1] = (jl_value_t*)at2;
                     }
                     jl_svecset(at2, i,
                                jl_instantiate_type_in_env(ty, env, jl_svec_data(s->sparam_vals)));
