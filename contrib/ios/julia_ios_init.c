@@ -133,10 +133,12 @@ void julia_ios_set_paths(const char *resources_path,
     // code.  With Pkg's networking stack shipped and a writable depot, a
     // stray `Pkg.add`/`Pkg.update` in app code would fetch packages the
     // interpreter then runs.  Default Pkg to offline mode — resolve /
-    // instantiate keep working against the bundled depot.  overwrite=0: a
-    // value the app already set (e.g. JULIA_PKG_OFFLINE=false before this
-    // call, for a dev build) wins.
+    // instantiate keep working against the bundled depot.  Also disable Pkg's
+    // automatic precompilation, which would otherwise try to spawn worker
+    // subprocesses.  overwrite=0: a value the app already set before this
+    // call wins.
     setenv("JULIA_PKG_OFFLINE", "true", 0);
+    setenv("JULIA_PKG_PRECOMPILE_AUTO", "0", 0);
 }
 
 int julia_ios_init_with_paths(const char *framework_path,
@@ -295,12 +297,7 @@ static void report_julia_exception(const char *what)
 int julia_ios_blas_report(void)
 {
     // LinearAlgebra is already in the sysimage, so `using` here only binds the
-    // name — it does not go near the depot or trigger precompilation.  The
-    // report itself is a baked method, which matters: device builds run under
-    // --compile=min, and the interpreter cannot execute the `ccall`s that
-    // reading libblastrampoline's config requires.  Calling a compiled
-    // function from interpreted code is fine; inlining the ccalls here would
-    // not be.
+    // name — it does not go near the depot or trigger precompilation.
     // `LAPACK.version()` reports whichever library the trampoline resolved
     // ilaver_ to, which on iOS is Accelerate shadowing OpenBLAS — worth having
     // next to the per-symbol map when a factorization result is in question.
@@ -435,6 +432,27 @@ static const char *ccall_selftest_src =
     "    f += 1; println(stderr, \"  ldiv(17, 5)        -> \", sprint(showerror, e))\n"
     "  end\n"
 
+    // Concrete non-opaque mutable structs travel by value in C's struct ABI,
+    // both as arguments and as return values (matching `_julia_struct_to_llvm`).
+    "  n += 1\n"
+    "  try\n"
+    "    r = ccall(:cabs, Cdouble, (Base.RefValue{ComplexF64},), Ref(3.0 + 4.0im))\n"
+    "    ok = r == 5.0; f += ok ? 0 : 1\n"
+    "    println(stderr, \"  cabs(mut struct)   -> \", r, ok ? \"\" : \"  WRONG\")\n"
+    "  catch e\n"
+    "    f += 1; println(stderr, \"  cabs(mut struct)   -> \", sprint(showerror, e))\n"
+    "  end\n"
+
+    "  n += 1\n"
+    "  try\n"
+    "    r = ccall(:ldiv, Base.RefValue{Tuple{Clong,Clong}}, (Clong, Clong), 17, 5)\n"
+    "    ok = r isa Base.RefValue{Tuple{Clong,Clong}} && r[] === (Clong(3), Clong(2))\n"
+    "    f += ok ? 0 : 1\n"
+    "    println(stderr, \"  ldiv(mut return)   -> \", r[], ok ? \"\" : \"  WRONG\")\n"
+    "  catch e\n"
+    "    f += 1; println(stderr, \"  ldiv(mut return)   -> \", sprint(showerror, e))\n"
+    "  end\n"
+
     // `Ref{T}` as a return type: the callee returns a bare jl_value_t*, which
     // codegen types as `Any` rather than checking it against `T`.  This is how
     // Base spells `current_task()`, so it is on the path of anything that
@@ -476,6 +494,19 @@ static const char *ccall_selftest_src =
     "    println(stderr, \"  snprintf varargs   -> \", repr(s), ok ? \"\" : \"  WRONG\")\n"
     "  catch e\n"
     "    f += 1; println(stderr, \"  snprintf varargs   -> \", sprint(showerror, e))\n"
+    "  end\n"
+
+    // Variadic default argument promotions: Int8 -> Cint and Cfloat -> Cdouble.
+    "  n += 1\n"
+    "  try\n"
+    "    b = Vector{UInt8}(undef, 64)\n"
+    "    m = @ccall snprintf(b::Ptr{UInt8}, length(b)::Csize_t,\n"
+    "                        \"%d %.2f\"::Cstring; Int8(-7)::Int8, 1.25f0::Cfloat)::Cint\n"
+    "    s = unsafe_string(pointer(b))\n"
+    "    ok = m == 7 && s == \"-7 1.25\"; f += ok ? 0 : 1\n"
+    "    println(stderr, \"  snprintf promote   -> \", repr(s), ok ? \"\" : \"  WRONG\")\n"
+    "  catch e\n"
+    "    f += 1; println(stderr, \"  snprintf promote   -> \", sprint(showerror, e))\n"
     "  end\n"
 
     "  println(stderr, \"julia_ios_ccall_selftest: \", n - f, \"/\", n, \" cases passed\")\n"
