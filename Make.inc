@@ -270,19 +270,22 @@ endif
 # Whether to use GPL libraries or not.
 #
 # iOS defaults to 0.  The parts of SuiteSparse that Julia uses for sparse
-# factorizations — CHOLMOD, UMFPACK, SPQR — are GPL, and the App Store's
-# distribution terms cannot be met while shipping GPL code.  With this off,
-# deps/Makefile never builds libsuitesparse, Makefile drops its libraries
-# from JL_PRIVATE_LIBS (so no SuiteSparse frameworks are emitted),
-# base/Makefile bakes `Base.USE_GPL_LIBS = false`, and both
-# SuiteSparse_jll.__init__ and SparseArrays' `include`s of
-# solvers/{umfpack,cholmod,spqr}.jl are guarded on that constant.
+# factorizations — CHOLMOD, UMFPACK, SPQR, RBio (and KLU's CHOLMOD bridge) —
+# are GPL, and the App Store's distribution terms cannot be met while shipping
+# GPL code.  With this off, deps/libsuitesparse.mk builds only the BSD-3
+# (suitesparseconfig, amd, camd, ccolamd, colamd) and LGPL-2.1+ (btf, klu, ldl)
+# components and strips any GPL libraries from $(build_shlibdir), Makefile drops
+# the GPL libraries from JL_PRIVATE_LIBS, base/Makefile bakes
+# `Base.USE_GPL_LIBS = false`, and both SuiteSparse_jll.__init__ and
+# SparseArrays' `include`s of solvers/{umfpack,cholmod,spqr}.jl are guarded on
+# that constant.
 #
 # What this costs on device: sparse `lu`, `cholesky`, `qr` and `\`.  Dense
 # linear algebra is unaffected — that is BLAS/LAPACK, not SuiteSparse.  Note
-# it does NOT remove GMP or MPFR (BigInt/BigFloat), which are LGPL and stay;
-# shipping those relies on this build's one-dylib-per-framework layout, which
-# keeps them dynamically linked and replaceable.
+# it does NOT remove GMP, MPFR (BigInt/BigFloat), or the LGPL SuiteSparse
+# libraries (btf, klu, ldl); shipping those relies on this build's
+# one-dylib-per-framework layout, which keeps them dynamically linked and
+# replaceable.
 #
 # Override on the command line (`make IOS=1 USE_GPL_LIBS=1 ...`) for a
 # non-App-Store build that wants the sparse solvers back.
@@ -299,6 +302,15 @@ DARWIN_FRAMEWORK ?= 0
 # (arm64).  Requires Xcode with the iOS SDK, an out-of-tree build directory,
 # and an ordinary host build in the source tree; see contrib/ios/build-xcframework.sh.
 IOS ?= 0
+
+# Whether an IOS=1 build includes libjulia-codegen and libLLVM.  Physical iOS
+# devices forbid executable memory so runtime codegen can never run there;
+# cli/loader_lib.c treats libjulia-codegen as optional and falls back to
+# src/codegen-stubs.c inside libjulia-internal when it is absent.  Off by
+# default on iOS (omits ~100+ MB of libLLVM/libjulia-codegen and skips building
+# LLVM's codegen backends); set IOS_CODEGEN=1 for simulator builds that want
+# the JIT enabled.
+IOS_CODEGEN ?= 0
 
 # Whether an IOS=1 build also bakes the sysimage (sysimage-ios.mk).  Set to 0
 # for a libraries-only build, which is much faster.

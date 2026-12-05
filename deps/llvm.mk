@@ -76,7 +76,15 @@ endif
 LLVM_LIB_FILE := libLLVMCodeGen.a
 
 # Figure out which targets to build
+ifeq ($(IOS), 1)
+ifeq ($(IOS_CODEGEN), 1)
+LLVM_TARGETS := AArch64
+else
+LLVM_TARGETS :=
+endif
+else
 LLVM_TARGETS := host;NVPTX;AMDGPU;WebAssembly;BPF;AVR
+endif
 LLVM_EXPERIMENTAL_TARGETS :=
 
 LLVM_CFLAGS :=
@@ -153,11 +161,18 @@ LLVM_CMAKE += -DLLVM_TOOL_SANCOV_BUILD=OFF
 # LLVM's lit test targets depend on every tool, sancov included, and cannot
 # run in a cross-build anyway.
 LLVM_CMAKE += -DLLVM_INCLUDE_TESTS=OFF
+ifneq ($(IOS_CODEGEN), 1)
+# Codegen-stub iOS build: libjulia-internal only needs the static support
+# libraries (LLVMDemangle, LLVMSupport, LLVMTargetParser) and headers.
+LLVM_CMAKE += -DLLVM_INCLUDE_TOOLS=OFF -DLLVM_BUILD_TOOLS=OFF -DLLVM_INCLUDE_UTILS=OFF -DLLVM_INSTALL_UTILS=OFF
+endif
 endif # IOS
 ifeq ($(USE_LLVM_SHLIB),1)
+ifneq ($(IOS)$(IOS_CODEGEN),10)
 # NOTE: we could also --disable-static here (on the condition we link tools
 #       against libLLVM) but there doesn't seem to be a CMake counterpart option
 LLVM_CMAKE += -DLLVM_BUILD_LLVM_DYLIB:BOOL=ON -DLLVM_LINK_LLVM_DYLIB:BOOL=ON
+endif
 endif
 ifeq ($(USE_INTEL_JITEVENTS), 1)
 LLVM_CMAKE += -DLLVM_USE_INTEL_JITEVENTS:BOOL=ON -DITTAPI_SOURCE_DIR=$(SRCCACHE)/$(ITTAPI_SRC_DIR)
@@ -338,19 +353,36 @@ ifeq ($(USEGCC),1)
 	exit 1
 endif
 endif
+ifeq ($(IOS)$(IOS_CODEGEN),10)
+	cd $(LLVM_BUILDDIR_withtype) && \
+		$(if $(filter $(CMAKE_GENERATOR),make), \
+		  $(MAKE) LLVMDemangle LLVMSupport LLVMTargetParser, \
+		  $(CMAKE) --build . --target LLVMDemangle LLVMSupport LLVMTargetParser)
+else
 	cd $(LLVM_BUILDDIR_withtype) && \
 		$(if $(filter $(CMAKE_GENERATOR),make), \
 		  $(MAKE), \
 		  $(CMAKE) --build .)
+endif
 	echo 1 > $@
 
 $(LLVM_BUILDDIR_withtype)/build-checked: $(LLVM_BUILDDIR_withtype)/build-compiled
+ifneq ($(IOS),1)
 ifeq ($(OS),$(BUILD_OS))
 	cd $(LLVM_BUILDDIR_withtype) && \
 		  $(CMAKE) --build . --target check
 endif
+endif
 	echo 1 > $@
 
+ifeq ($(IOS)$(IOS_CODEGEN),10)
+LLVM_INSTALL = \
+	cd $1 && \
+	$$(CMAKE) -DCMAKE_INSTALL_PREFIX="$2$$(build_prefix)" -DCOMPONENT=llvm-headers -P cmake_install.cmake && \
+	$$(CMAKE) -DCMAKE_INSTALL_PREFIX="$2$$(build_prefix)" -DCOMPONENT=LLVMDemangle -P cmake_install.cmake && \
+	$$(CMAKE) -DCMAKE_INSTALL_PREFIX="$2$$(build_prefix)" -DCOMPONENT=LLVMSupport -P cmake_install.cmake && \
+	$$(CMAKE) -DCMAKE_INSTALL_PREFIX="$2$$(build_prefix)" -DCOMPONENT=LLVMTargetParser -P cmake_install.cmake
+else
 LLVM_INSTALL = \
 	cd $1 && mkdir -p $2$$(build_depsbindir)/lit && \
 	cp $$(SRCCACHE)/$$(LLVM_SRC_DIR)/llvm/utils/lit/*.py $2$$(build_depsbindir)/lit/ && \
@@ -366,6 +398,7 @@ LLVM_INSTALL += && ln -s libLLVM.dylib $2$$(build_shlibdir)/libLLVM-$$(LLVM_VER_
 endif
 ifeq ($(BUILD_LLD), 1)
 LLVM_INSTALL += && cp $2$$(build_bindir)/lld$$(EXE) $2$$(build_depsbindir)
+endif
 endif
 
 $(eval $(call staged-install, \

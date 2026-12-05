@@ -3,7 +3,11 @@ include $(SRCDIR)/libsuitesparse.version
 
 ifneq ($(USE_BINARYBUILDER_LIBSUITESPARSE), 1)
 
+ifeq ($(USE_GPL_LIBS), 0)
+LIBSUITESPARSE_PROJECTS := "suitesparse_config;amd;btf;camd;ccolamd;colamd;klu;ldl"
+else
 LIBSUITESPARSE_PROJECTS := "suitesparse_config;amd;btf;camd;ccolamd;colamd;cholmod;klu;ldl;umfpack;rbio;spqr"
+endif
 LIBSUITESPARSE_LIBS := $(addsuffix .*$(SHLIB_EXT)*,suitesparseconfig $(subst ;, ,$(LIBSUITESPARSE_PROJECTS)))
 
 ifeq ($(OS),WINNT)
@@ -22,7 +26,7 @@ LIBSUITESPARSE_CMAKE_FLAGS := $(CMAKE_COMMON) \
 	  -DSUITESPARSE_USE_CUDA=OFF \
 	  -DSUITESPARSE_USE_FORTRAN=OFF \
 	  -DSUITESPARSE_USE_OPENMP=OFF \
-	  -DCHOLMOD_PARTITION=ON \
+	  $(if $(filter 0,$(USE_GPL_LIBS)),-DKLU_USE_CHOLMOD=OFF,-DCHOLMOD_PARTITION=ON) \
 	  -DBLAS_FOUND=1 \
 	  -DBLAS_LIBRARIES="$(build_shlibdir)/lib$(BLAS_LIB_NAME_NO_EXT).$(SHLIB_EXT)" \
 	  -DBLAS_LINKER_FLAGS="$(BLAS_LIB_NAME_NO_EXT)" \
@@ -115,9 +119,9 @@ endef
 remove-libsuitesparse-gpl-lib:
 ifeq ($(USE_GPL_LIBS),0)
 	@echo Removing GPL libs...
-	-rm -f $(build_bindir)/libcholmod*
-	-rm -f $(build_bindir)/libklu_cholmod*
-	-rm -f $(build_bindir)/librbio*
-	-rm -f $(build_bindir)/libspqr*
-	-rm -f $(build_bindir)/libumfpack*
+	-rm -f $(build_shlibdir)/libcholmod*
+	-rm -f $(build_shlibdir)/libklu_cholmod*
+	-rm -f $(build_shlibdir)/librbio*
+	-rm -f $(build_shlibdir)/libspqr*
+	-rm -f $(build_shlibdir)/libumfpack*
 endif

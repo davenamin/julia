@@ -20,6 +20,9 @@
 #   JULIA_SRC         Julia source tree (default: detected from script location)
 #   IOS_VERSION_MIN   Minimum iOS version (default: 16.4 — the floor for
 #                     Accelerate's ILP64 BLAS/LAPACK; see APPSTORE.md)
+#   IOS_CODEGEN       Include libjulia-codegen + libLLVM (default: 0; device
+#                     apps cannot JIT and run in codegen-stub mode, saving
+#                     ~100+ MB; set IOS_CODEGEN=1 for simulator JIT runs)
 #   FRAMEWORK_NAME    Framework display name (default: Julia)
 #   DEVICE_BUILDDIR   Out-of-tree dir for the device slice
 #                     (default: $JULIA_SRC/build-ios-device)
@@ -98,6 +101,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 JULIA_SRC="${JULIA_SRC:-$(cd "$SCRIPT_DIR/../.." && pwd)}"
 JOBS="${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
 IOS_VERSION_MIN="${IOS_VERSION_MIN:-16.4}"
+IOS_CODEGEN="${IOS_CODEGEN:-0}"
 FRAMEWORK_NAME="${FRAMEWORK_NAME:-Julia}"
 DEVICE_BUILDDIR="${DEVICE_BUILDDIR:-$JULIA_SRC/build-ios-device}"
 SIM_BUILDDIR="${SIM_BUILDDIR:-$JULIA_SRC/build-ios-sim}"
@@ -149,7 +153,7 @@ build_slice() {
 
     echo
     echo "==> Building $platform slice in $builddir"
-    echo "    JOBS=$JOBS  IOS_VERSION_MIN=$IOS_VERSION_MIN"
+    echo "    JOBS=$JOBS  IOS_VERSION_MIN=$IOS_VERSION_MIN  IOS_CODEGEN=$IOS_CODEGEN"
 
     # Seed the out-of-tree build dir on first run.  Probe for the Makefile
     # configure actually writes: it creates $builddir/Makefile (plus one per
@@ -182,6 +186,7 @@ build_slice() {
     # Set IOS_SYSIMAGE=0 for a libraries-only build.
     make -C "$builddir" \
          IOS=1 IOS_PLATFORM="$platform" IOS_VERSION_MIN="$IOS_VERSION_MIN" \
+         IOS_CODEGEN="$IOS_CODEGEN" \
          IOS_FRAMEWORK_NAME="$FRAMEWORK_NAME" \
          IOS_SYSIMAGE_EXTRA_JL="${IOS_SYSIMAGE_EXTRA_JL:-}" \
          IOS_SYSIMAGE_EXTRA_PROJECT="${IOS_SYSIMAGE_EXTRA_PROJECT:-}" \
@@ -193,6 +198,7 @@ build_slice() {
     make -C "$JULIA_SRC/contrib/ios" \
          BUILDROOT="$builddir" prefix="$install_prefix" \
          IOS=1 IOS_SKIP_BUILD=1 IOS_PLATFORM="$platform" IOS_VERSION_MIN="$IOS_VERSION_MIN" \
+         IOS_CODEGEN="$IOS_CODEGEN" \
          IOS_FRAMEWORK_NAME="$FRAMEWORK_NAME" \
          framework
 }
@@ -402,6 +408,22 @@ package_runtime_resources() {
             copy_artifacts(info.source, target)
         end
 JULIA
+    fi
+
+    # App Store validation rejects loose dynamic libraries anywhere inside the
+    # app bundle — all dylibs must be packaged as single-binary frameworks under
+    # Frameworks/.  Catch any stray .dylib/.so (e.g. from a JLL artifact copied
+    # via IOS_SYSIMAGE_EXTRA_PROJECT) at packaging time instead of at upload.
+    if [[ "${IOS_ALLOW_RESOURCE_DYLIBS:-0}" != "1" ]]; then
+        local stray_dylibs
+        stray_dylibs=$(find "$out" -type f \( -name '*.dylib' -o -name '*.so' -o -name '*.so.*' \) 2>/dev/null || true)
+        if [[ -n "$stray_dylibs" ]]; then
+            echo "ERROR: loose shared libraries found in $out:" >&2
+            printf '  %s\n' "$stray_dylibs" >&2
+            echo "App Store rejects loose dylibs outside Frameworks/." >&2
+            echo "Set IOS_ALLOW_RESOURCE_DYLIBS=1 to override for development." >&2
+            exit 1
+        fi
     fi
 
     echo "    Resources:       $out"
