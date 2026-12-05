@@ -96,9 +96,10 @@ let loaded = Base.loaded_modules_array(),
     if ob !== nothing
         run_init(ob)
         if isempty(getglobal(ob, :libopenblas_path))
-            for nm in ("libopenblas64_", "libopenblas")
-                p = joinpath(Sys.BINDIR, Base.LIBDIR, "julia",
-                             string(nm, ".", Base.Libc.Libdl.dlext))
+            for dir in (joinpath(Sys.BINDIR, Base.LIBDIR, "julia"),
+                        joinpath(Sys.BINDIR, Base.LIBDIR)),
+                nm in ("libopenblas64_", "libopenblas")
+                p = joinpath(dir, string(nm, ".", Base.Libc.Libdl.dlext))
                 isfile(p) || continue
                 try
                     h = Base.Libc.Libdl.dlopen(p)
