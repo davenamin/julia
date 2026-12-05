@@ -40,7 +40,10 @@ crash reports for those frameworks stay unsymbolicated).  The build runs
 `contrib/ios/Makefile`) and `build-xcframework.sh` embeds the results into
 each xcframework via `xcodebuild -create-xcframework -debug-symbols` —
 Xcode then copies them into your app archive automatically, and the
-warnings disappear.  Frameworks built without debug info yield small,
+warnings disappear.  Once each dSYM is extracted, the build strips DWARF
+debug info (`strip -S`, controlled by `IOS_STRIP_DEBUG=1`) from the shipped
+framework binary itself while preserving `LC_UUID` and symbol tables for
+`dladdr`/`dlsym`.  Frameworks built without debug info yield small,
 UUID-matched dSYMs, which still satisfies the check and provides function
 names.
 
@@ -72,23 +75,49 @@ the **French import declaration** if you distribute in France.  Whether
 these apply to you depends on your distribution posture — check with
 counsel once.
 
-## Executing code (Guidelines 2.5.2 / 2.1 — built-in guardrails)
+## Executing code & memory limits (Guidelines 2.5.2 / 2.1 — built-in guardrails)
 
 - Apps may not download and execute code.  Interpreting code *bundled with
   the app* or *typed by the user* is established practice; fetching a
   package from the network and running it is not.  Since the port ships
   Pkg's networking stack and supports a writable depot,
-  `julia_ios_set_paths` defaults **`JULIA_PKG_OFFLINE=true`** as a
-  guardrail — `Pkg.resolve` / `Pkg.instantiate` keep working against the
-  bundled depot.  Don't expose network package installation in a shipped
-  app.  (Opt out for dev builds by setting `JULIA_PKG_OFFLINE=false` in the
-  environment before calling the init helper.)
+  `julia_ios_set_paths` defaults **`JULIA_PKG_OFFLINE=true`** (and
+  **`JULIA_PKG_PRECOMPILE_AUTO=0`** so Pkg does not try to spawn precompile
+  subprocesses) as a guardrail — `Pkg.resolve` / `Pkg.instantiate` keep
+  working against the bundled depot.  Don't expose network package
+  installation in a shipped app.  (Opt out for dev builds by setting
+  `JULIA_PKG_OFFLINE=false` in the environment before calling the init
+  helper.)
 - iOS forbids JIT compilation in third-party apps, and a crash during
   review is a Guideline 2.1 rejection.  On physical devices
   `julia_ios_init_with_paths` therefore defaults to **interpreter
   fallback**: sysimage-baked code runs natively, anything else interprets
   instead of crashing.  `julia_ios_enable_jit()` opts out (development
   side-loading only — never ship it).  The simulator keeps the JIT.
+- iOS enforces a strict per-process memory ceiling (Jetsam) and terminates
+  apps that exceed it without warning.  On physical devices,
+  `julia_ios_init_with_paths` seeds `jl_options.heap_size_hint` to 75% of
+  `os_proc_available_memory()` when unset, so Julia's GC collects
+  proactively before Jetsam intervenes.  Set `jl_options.heap_size_hint`
+  yourself beforehand to override it.
+
+## Codegen-stub mode & bundle size (done by the build)
+
+Because physical iOS devices cannot map executable memory, `Make.inc`
+defaults **`IOS_CODEGEN = 0`** on iOS.  In this mode:
+
+- LLVM builds only its static support libraries (`LLVMDemangle`,
+  `LLVMSupport`, `LLVMTargetParser`) and headers — no codegen backends and
+  no `libLLVM.dylib`.
+- `libjulia-codegen` is not built or shipped (`cli/loader_lib.c` treats it
+  as optional and binds `src/codegen-stubs.c` inside `libjulia-internal`).
+- `contrib/ios/Makefile` verifies that neither `libLLVM.framework` nor
+  `libjulia-codegen.framework` is emitted.
+
+This removes over 100 MB from the framework set and dramatically shortens
+device cross-builds.  For simulator development where you want the JIT
+enabled, build with `IOS_CODEGEN=1` (note that device and simulator slices
+combined into an XCFramework must agree on `IOS_CODEGEN`).
 
 ## Archives without a subprocess (done by the build)
 
@@ -101,11 +130,12 @@ compressed, so even a fully offline depot would be affected.
 `stdlib/patches/Pkg-spawn-free-gzip.patch` (applied to the pinned Pkg checkout
 at extraction time — see `deps/tools/stdlib-external.mk`) routes every archive
 read in Pkg through one function, `PlatformEngines.open_tarball`.  When
-`Base.IOS` is true it inflates gzip with zlib inside the process
-(`GzipInflateStream <: IO`) instead of spawning, and Pkg does not ask package
-servers for zstd.  Desktop builds keep the subprocess path;
-`JULIA_PKG_NO_SUBPROCESS=1` selects the in-process one anywhere, which is how
-`contrib/ios/test-gzip-inflate.jl` compares the two implementations on a Mac:
+`Base.IOS` is true it decompresses both **gzip** (`GzipInflateStream`, zlib
+via `Zlib_jll`) and **zstd** (`ZstdDecompressStream`, libzstd via `Zstd_jll`)
+inside the process instead of spawning.  Desktop builds keep the subprocess
+path; `JULIA_PKG_NO_SUBPROCESS=1` selects the in-process one anywhere, which
+is how `contrib/ios/test-gzip-inflate.jl` compares both implementations on a
+Mac:
 
 ```
 usr/bin/julia contrib/ios/test-gzip-inflate.jl
@@ -113,10 +143,9 @@ usr/bin/julia contrib/ios/test-gzip-inflate.jl
 
 Its limits:
 
-- **Only gzip is read in-process.**  A `.tar.zst` registry or artifact — which
-  is what a desktop depot holds for anything a package server delivered —
-  raises an error naming the format.  Ship bundled registries unpacked or as
-  `.tar.gz`.
+- **Only gzip and zstd are read in-process.**  Other formats `get_extract_cmd`
+  handles (`xz`, `bzip2`, `lz4`) raise an error naming the format.  Both
+  `.tar.gz` and `.tar.zst` registries and artifacts work in-process.
 - **Compression is not implemented.**  `PlatformEngines.package` needs a
   subprocess and says so.  Only archive *creation* calls it, which nothing on
   a device does.
@@ -140,25 +169,30 @@ Its limits:
 ## No GPL code in the bundle (done by the build)
 
 `Make.inc` defaults **`USE_GPL_LIBS = 0` when `IOS=1`**.  The SuiteSparse
-components Julia uses for sparse factorizations — CHOLMOD, UMFPACK, SPQR —
-are GPL, whose terms cannot be met under the App Store's distribution
-model.  With this off, `libsuitesparse` is never built, its libraries are
-dropped from `JL_PRIVATE_LIBS` (so no SuiteSparse frameworks are emitted),
-`Base.USE_GPL_LIBS` is baked `false`, and SparseArrays' `include`s of
-`solvers/{umfpack,cholmod,spqr}.jl` are guarded on that constant — so this
-is a configuration upstream supports, not a hole punched in the build.
-`SuiteSparse_jll.__init__` gates only the GPL group (CHOLMOD, RBio, SPQR,
-UMFPACK); it would still `dlopen` the BSD-3 ordering libraries and the LGPL
-KLU group, but with `libsuitesparse` never built there is nothing to open.
+components Julia uses for sparse factorizations — CHOLMOD, UMFPACK, SPQR,
+RBio, and KLU's CHOLMOD bridge (`libklu_cholmod`) — are GPL, whose terms
+cannot be met under the App Store's distribution model.  With `USE_GPL_LIBS=0`:
+
+- `deps/libsuitesparse.mk` builds only the BSD-3 ordering libraries
+  (`suitesparseconfig`, `amd`, `camd`, `ccolamd`, `colamd`) and the
+  LGPL-2.1+ libraries (`btf`, `klu`, `ldl`) with `-DKLU_USE_CHOLMOD=OFF`,
+  and strips any GPL libraries from `$(build_shlibdir)`.
+- `contrib/ios/Makefile` excludes and verifies the absence of all five GPL
+  frameworks (`libcholmod`, `libklu_cholmod`, `librbio`, `libspqr`,
+  `libumfpack`).
+- `Base.USE_GPL_LIBS` is baked `false`, so `SuiteSparse_jll.__init__` loads
+  the eight non-GPL libraries cleanly and skips the GPL ones, and
+  `SparseArrays` omits `solvers/{umfpack,cholmod,spqr}.jl`.
 
 What it costs on device: **sparse** `lu`, `cholesky`, `qr` and `\`.  Dense
 linear algebra is unaffected (that is BLAS/LAPACK, below).  Override with
 `make IOS=1 USE_GPL_LIBS=1 …` for a non-App-Store build.
 
-It does **not** remove GMP or MPFR — `BigInt`/`BigFloat` — which are LGPL,
-not GPL.  Shipping those depends on this build's one-dylib-per-framework
-layout keeping them dynamically linked and therefore replaceable; do not
-switch them to static linking without taking advice.
+It does **not** remove LGPL libraries — GMP, MPFR (`BigInt`/`BigFloat`), or
+SuiteSparse's `btf`/`klu`/`ldl` — which are LGPL, not GPL.  Shipping those
+depends on this build's one-dylib-per-framework layout keeping them
+dynamically linked and therefore replaceable; do not switch them to static
+linking without taking advice.
 
 ## BLAS and LAPACK — Apple Accelerate (done by the build)
 
@@ -441,17 +475,30 @@ Four categories, only the first of which fails the check:
 Set `IOS_STRICT_PATH_AUDIT=1` to fail on all four once your build tree is
 neutral.
 
-## Still verify per submission
+## Automated checks & remaining per-submission notes
 
-- **No stray Mach-O files in `julia-runtime-resources/`**: if your
-  `IOS_SYSIMAGE_EXTRA_PROJECT` pulls in binary JLL packages, their artifact
-  trees contain (host-macOS!) dylibs that would be loose binaries in the
-  bundle — the same rejection class the frameworks split fixed.  Check with
-  `find julia-runtime-resources \( -name '*.dylib' -o -name '*.so' \)` and
-  audit anything it prints.
-- **Framework platform metadata**: every framework binary should carry an
-  iOS `LC_BUILD_VERSION` matching its plist's `MinimumOSVersion`:
-  `for f in Frameworks/*.framework; do vtool -show-build "$f/$(basename "$f" .framework)" | grep -E 'platform|minos'; done`
-- **App size**: libLLVM dominates the download; strip (`strip -x`) and
-  App Thinning help, and a codegen-stub build that drops LLVM entirely is
-  the long-term fix.
+The build now automates the mechanical submission checks:
+
+- **Stray Mach-O files in `julia-runtime-resources/`**: `build-xcframework.sh`
+  scans the staged resources tree for `*.dylib` / `*.so*` files (e.g. from a
+  host-macOS binary JLL artifact pulled in via `IOS_SYSIMAGE_EXTRA_PROJECT`)
+  and fails packaging if any are found (`IOS_ALLOW_RESOURCE_DYLIBS=1` to
+  override for development).
+- **Framework platform metadata & exclusions**: `contrib/ios/Makefile` runs
+  `vtool -show-build-version` over every emitted framework binary to verify
+  it matches the slice's Mach-O platform (`IOS` or `IOSSIMULATOR`), and
+  enforces that no GPL SuiteSparse frameworks (when `USE_GPL_LIBS=0`) or
+  codegen/LLVM frameworks (when `IOS_CODEGEN=0`) were emitted.
+- **Bundle size**: `IOS_CODEGEN=0` (default) drops `libLLVM` and
+  `libjulia-codegen` completely, and `strip -S` strips DWARF after `dsymutil`
+  extracts the `.dSYM` bundles.
+
+Still keep in mind per app:
+
+- **Sampling profiler (`Profile`)**: on iOS, the private `_dyld_atfork_*`
+  hooks in `src/signals-mach.c` are replaced by no-ops so the binary
+  references no private APIs.  Avoid running Julia's sampling profiler
+  concurrently with `dlopen` on iOS.
+- **Device capabilities**: match `UIRequiredDeviceCapabilities` or
+  iPhone-only targeting to `IOS_CPU_TARGET` (default `apple-a11`), as
+  described above.
