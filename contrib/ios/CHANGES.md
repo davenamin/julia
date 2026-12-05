@@ -52,18 +52,20 @@ Almost every change is conditional on `IOS=1` in the build or on the
 | `src/interpreter-ccall.c` | Foreign calls from interpreted code, through libffi. |
 | `deps/libffi.mk`, `deps/libffi.version`, `deps/checksums/libffi-*` | libffi, built for iOS only. |
 | `deps/patches/llvm-libunwind-ios-public-dyld-api.patch` | Replaces a private dyld call in libunwind with public API. |
+| `deps/patches/libgit2-ios-openssl-sectrust.patch` | Verifies libgit2 OpenSSL TLS peer certificates with Apple `SecTrustEvaluateWithError` on iOS (replacing deprecated SecureTransport). |
 | `deps/tools/objconv-fix-alignment.sh` | Wrapper for the OpenBLAS ILP64 symbol-suffixing step; restores the archive member alignment Apple's linker requires. |
 | `stdlib/patches/Pkg-spawn-free-gzip.patch` | In-process gzip and zstd decompression for Pkg. |
 | `stdlib/patches/LinearAlgebra-ios-accelerate.patch` | Forwards Apple's Accelerate over OpenBLAS on iOS. |
 | `contrib/ios/Makefile` | Bundles each built library as its own framework, verifies load commands/platforms/exclusions, generates dSYMs, strips DWARF, and signs them. |
-| `contrib/ios/build-xcframework.sh` | Builds both slices, combines them into xcframeworks, stages `julia-runtime-resources/` (rejecting stray dylibs). |
+| `contrib/ios/build-xcframework.sh` | Builds both slices, combines them into xcframeworks, stages `julia-runtime-resources/` (rejecting stray dylibs), and emits a local SwiftPM `Package.swift`. |
 | `contrib/ios/ci-build-slice.sh` | CI wrapper around `build-xcframework.sh` with collapsible failure summaries. |
-| `contrib/ios/julia_ios_init.{c,h}` | Embedding helper compiled into the app: sets depot/load paths, Jetsam heap hint, locates the sysimage, initializes the runtime. |
+| `contrib/ios/julia_ios_init.{c,h}` | Embedding helper compiled into the app: sets depot/load paths, auto-selects interpreter fallback when codegen is absent or on device, seeds Jetsam heap hint, locates the sysimage, initializes the runtime. |
 | `contrib/ios/sysimage_env_init.jl` | Preamble for sysimage builds that bake extra code or packages. |
 | `contrib/ios/check-host-paths.sh` | Audits shipped artifacts for build-machine paths. |
 | `contrib/ios/ci-checks.sh` | Structural checks that need no build; see [Testing](#testing). |
-| `contrib/ios/simulator-selftest.c` | Command-line embedder run in the simulator; exercises interpreted foreign calls, BLAS/LAPACK, SuiteSparse_jll (no GPL), Zlib/Zstd, and Pkg in-process decompression. |
+| `contrib/ios/simulator-selftest.c` | Command-line embedder run in the simulator; exercises interpreted foreign calls, BLAS/LAPACK, SuiteSparse_jll (no GPL), Zlib/Zstd, LibGit2_jll HTTPS/SSH, and Pkg in-process decompression. |
 | `contrib/ios/simulator-runtests.c`, `ios_runtests.jl` | Run Julia's own test suite in the simulator. |
+| `contrib/ios/SmokeApp/` | Minimal SwiftUI + XCTest physical-device smoke test app verifying W^X, read-only bundle, Jetsam heap hint, CPU detection, Accelerate, and stdlibs on real hardware. |
 | `contrib/ios/test-gzip-inflate.jl`, `test-accelerate.jl` | Host-side tests of the two stdlib patches. |
 | `.github/workflows/ios.yml` | CI. |
 
@@ -167,9 +169,13 @@ fixes:
   using the cross toolchain.
 - curl is told `pipe2` is unavailable: the SDK's library stub has the symbol,
   but the header only declares it for newer deployment targets.
-- libgit2 names its HTTPS backend (`SecureTransport`) instead of relying on
-  autodetection, and is told `getentropy` is unavailable, since the SDK has
-  the symbol but not `<sys/random.h>`.
+- libgit2 uses the bundled OpenSSL (`-DUSE_HTTPS=OpenSSL`) instead of Apple's
+  deprecated `SecureTransport`, paired with
+  `deps/patches/libgit2-ios-openssl-sectrust.patch` (linking `Security` and
+  `CoreFoundation`) so peer certificate and hostname verification delegates to
+  Apple's `SecTrustEvaluateWithError` against the device/MDM trust store.  It
+  is also told `getentropy` is unavailable, since the SDK has the symbol but
+  not `<sys/random.h>`.
 - `CompilerSupportLibraries` is skipped: iOS has no GCC runtime libraries,
   and the rule would copy the host's.
 - libffi 3.5.2 is added, built only under `IOS=1` and linked statically into
@@ -192,9 +198,9 @@ directory is separate from `deps/patches/` because the two namespaces overlap
   `.dylib` and trailing version components removed — the rule
   `contrib/ios/Makefile` names frameworks by.  Absolute paths are not
   remapped.
-- `interpreter-ccall.c`, `interpreter.c`, `toplevel.c` — perform
-  `:foreigncall` in the interpreter with libffi's `ffi_call`, which needs no
-  executable memory.  Julia otherwise forces compilation of any code
+- `interpreter-ccall.c`, `interpreter.c`, `toplevel.c`, `julia_internal.h` —
+  perform `:foreigncall` in the interpreter with libffi's `ffi_call`, which
+  needs no executable memory.  Julia otherwise forces compilation of any code
   containing a `ccall`; on iOS that requirement is kept only for `@cfunction`,
   which needs a code address C can call and so cannot work without code
   generation.  Types are passed the way codegen passes them, including
@@ -269,8 +275,8 @@ merge has to look at even if it never builds for iOS:
   partial download; GMP is fetched from ftp.gnu.org before gmplib.org; the
   objconv alignment wrapper; host-compiler flags in `CC_FOR_BUILD`-style
   variables, which are empty off iOS.
-- The edits to LLVM's and libunwind's sources described above, which are
-  applied whenever those are built from source and are inert off iOS.
+- The edits to LLVM's, libunwind's, and libgit2's sources described above,
+  which are applied whenever those are built from source and are inert off iOS.
 
 ## Testing
 
@@ -289,22 +295,25 @@ because the expensive pieces are shared:
    `--compile=min` for the `gf.c` change — and publishes `usr/` (plus the
    clang static analyzer plugins) for the iOS jobs.
 3. **`ios-sim`** builds the simulator slice (`IOS_CODEGEN=1`), verifies no
-   GPL SuiteSparse frameworks were emitted, runs `simulator-selftest` (17
-   interpreted `ccall`s, BLAS/LAPACK, `SuiteSparse_jll`, `Zlib_jll`/`Zstd_jll`,
-   and in-process Pkg gzip+zstd decompression), runs Tier 1 (JIT) and Tier 2
+   GPL SuiteSparse frameworks were emitted, validates the generated
+   `Package.swift` manifest and `libgit2`'s OpenSSL + SecTrust linkage, runs
+   `simulator-selftest` (17 interpreted `ccall`s, BLAS/LAPACK,
+   `SuiteSparse_jll`, `Zlib_jll`/`Zstd_jll`, `LibGit2_jll` HTTPS/SSH, and
+   in-process Pkg gzip+zstd decompression), runs Tier 1 (JIT) and Tier 2
    (interpreter), verifies **codegen-stub mode** (running default-mode
    `selftest` and Tier 2 with `libjulia-codegen.framework` and
    `libLLVM.framework` removed), and runs `make -C src analyze` over the iOS
    configuration.
 4. **`ios-sim-nocodegen`** builds the simulator slice directly with the
    default `IOS_CODEGEN=0` (minimal LLVM, no `libjulia-codegen` or `libLLVM`),
-   verifies the outputs, and runs default-mode `simulator-selftest` and Tier 2
-   in the simulator.
+   verifies the outputs (`Package.swift`, `libgit2` OpenSSL + SecTrust, no
+   GPL/codegen frameworks), and runs default-mode `simulator-selftest` and
+   Tier 2 in the simulator.
 5. **`ios-build`** builds the device slice with the default `IOS_CODEGEN=0`
-   and verifies the artifacts (arm64 `IOS` platform, no GPL SuiteSparse, no
-   `libjulia-codegen`/`libLLVM`).
+   and verifies the artifacts (arm64 `IOS` platform, `Package.swift`, `libgit2`
+   OpenSSL + SecTrust, no GPL SuiteSparse, no `libjulia-codegen`/`libLLVM`).
 
-The two iOS jobs take hours and are opt-in: start them from the Actions tab,
+The iOS jobs take hours and are opt-in: start them from the Actions tab,
 put `[run-ios]` in a PR title, or put `[run-ios]` in the commit message of a
 push.
 
@@ -313,7 +322,10 @@ it shows has a boundary.  It defines `TARGET_OS_IPHONE`, so everything behind
 `_OS_IOS_` is live: the libffi foreign calls, the sysctl CPU detection, the
 framework `dlopen` fallback, Accelerate forwarding.  But it runs under macOS
 rules — the JIT works, `fork`/`exec` succeed, the bundle is writable — so it
-cannot show anything caused by a device *restriction*.
+cannot show anything caused by a device *restriction*.  For physical-device
+verification on real iOS hardware (W^X, read-only bundle, Jetsam
+`heap_size_hint`, real A-series CPU detection, Accelerate timings), see
+`contrib/ios/SmokeApp/`.
 
 Julia's own test suite runs there through `simulator-runtests.c`, which uses
 the same embedding API as an app.  There is no command line, so the harness
