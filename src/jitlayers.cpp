@@ -271,7 +271,7 @@ static void finish_params(Module *M, jl_codegen_params_t &params, SmallVector<or
 // it would turn code the interpreter can run into an error.
 #if defined(_OS_IOS_) && defined(TARGET_OS_SIMULATOR) && !TARGET_OS_SIMULATOR
 #define JL_IOS_NO_CODEGEN 1
-static void jl_ios_codegen_unavailable(jl_method_instance_t *mi)
+static JL_NORETURN void jl_ios_codegen_unavailable(jl_method_instance_t *mi)
 {
     if (mi != NULL && jl_is_method(mi->def.method)) {
         jl_method_t *def = mi->def.method;
@@ -327,7 +327,7 @@ void *jl_jit_abi_converter_impl(jl_task_t *ct, jl_abi_t from_abi,
 
 #ifdef JL_IOS_NO_CODEGEN
     // Everything past this point emits an adapter.
-    jl_ios_codegen_unavailable(NULL);
+    jl_ios_codegen_unavailable(codeinst ? jl_get_ci_mi(codeinst) : NULL);
 #endif
     orc::ThreadSafeModule result_m;
     std::string gf_thunk_name;
