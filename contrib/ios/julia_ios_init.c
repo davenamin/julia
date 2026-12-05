@@ -225,6 +225,22 @@ int julia_ios_init_with_paths(const char *framework_path,
         return -1;
     }
 
+    // When built with the default IOS_CODEGEN=0, libjulia-codegen.framework is
+    // omitted on both device and simulator.  Detect its absence and default to
+    // interpreter fallback (--compile=min) on the simulator too, so apps using
+    // the default XCFramework set run cleanly without wasted inference before
+    // codegen-stubs fall back to the interpreter.
+    char codegen_path[2048];
+    int has_codegen = 0;
+    int cn = snprintf(codegen_path, sizeof(codegen_path),
+                      "%s/../libjulia-codegen.framework/libjulia-codegen", fw_dir);
+    if (cn > 0 && (size_t)cn < sizeof(codegen_path)) {
+        struct stat cg_st;
+        has_codegen = (stat(codegen_path, &cg_st) == 0 && S_ISREG(cg_st.st_mode));
+    }
+    if (!has_codegen)
+        jl_options.compile_enabled = JL_OPTIONS_COMPILE_MIN;
+
 #if defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE && \
     defined(TARGET_OS_SIMULATOR) && !TARGET_OS_SIMULATOR
     // Physical device: iOS forbids third-party apps from mapping executable
@@ -234,7 +250,7 @@ int julia_ios_init_with_paths(const char *framework_path,
     // the cause, so interpreter fallback is the DEFAULT on device and JIT is
     // the explicit opt-out (julia_ios_enable_jit, for e.g. side-loaded
     // development scenarios).  The simulator runs under macOS rules where
-    // the JIT works, so it is unaffected by this default.
+    // the JIT works when libjulia-codegen.framework is present.
     if (!jit_requested)
         jl_options.compile_enabled = JL_OPTIONS_COMPILE_MIN;
 
