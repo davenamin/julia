@@ -69,11 +69,13 @@ IOS_SYSIMAGE_FW := JuliaSysimage
 # XCFramework output
 IOS_XCFRAMEWORK_DIR := $(IOS_FRAMEWORK_NAME).xcframework
 
-# Platform name for Info.plist — iPhoneOS or iPhoneSimulator
+# Platform name for Info.plist (iPhoneOS / iPhoneSimulator) and vtool (IOS / IOSSIMULATOR)
 ifeq ($(IOS_PLATFORM),iphonesimulator)
 IOS_PLIST_PLATFORM := iPhoneSimulator
+IOS_VTOOL_PLATFORM := IOSSIMULATOR
 else
 IOS_PLIST_PLATFORM := iPhoneOS
+IOS_VTOOL_PLATFORM := IOS
 endif
 IOS_SDK_VERSION := $(shell xcrun --sdk $(IOS_PLATFORM) --show-sdk-version 2>/dev/null)
 
@@ -88,7 +90,8 @@ $(framework_destdirs):
 IOS_SKIP_BUILD ?= 0
 build-julia:
 ifneq ($(IOS_SKIP_BUILD),1)
-	$(MAKE) -C $(BUILDROOT) IOS=1 IOS_PLATFORM=$(IOS_PLATFORM) julia-src-release
+	$(MAKE) -C $(BUILDROOT) IOS=1 IOS_PLATFORM=$(IOS_PLATFORM) \
+		IOS_CODEGEN=$(IOS_CODEGEN) USE_GPL_LIBS=$(USE_GPL_LIBS) julia-src-release
 endif
 
 # Generate Info.plist for the main iOS framework.
@@ -272,6 +275,12 @@ install-libs: | $(framework_destdirs)
 			libjulia.*|libccalltest*|libccalllazy*|libllvmcalltest*) continue ;; \
 			libgmpxx*|libLTO*|libRemarks*) continue ;; \
 		esac; \
+		case "$(USE_GPL_LIBS):$$name" in \
+			0:libcholmod*|0:libklu_cholmod*|0:librbio*|0:libspqr*|0:libumfpack*) continue ;; \
+		esac; \
+		case "$(IOS_CODEGEN):$$name" in \
+			0:libjulia-codegen*|0:libLLVM*) continue ;; \
+		esac; \
 		case "$$name" in \
 			libjulia-internal*|libjulia-codegen*) base="$${name%%.*}" ;; \
 			*) \
@@ -332,8 +341,29 @@ install-libs: | $(framework_destdirs)
 				        "which cannot resolve on a device" >&2; fail=1 ;; \
 			esac; \
 		done; \
+		plat=$$(xcrun vtool -show-build-version "$$bin" 2>/dev/null | awk '$$1 == "platform" { print $$2; exit }'); \
+		if [ "$$plat" != "$(IOS_VTOOL_PLATFORM)" ]; then \
+			echo "ERROR: $$fwname has Mach-O platform '$${plat:-unknown}', expected $(IOS_VTOOL_PLATFORM)" >&2; \
+			fail=1; \
+		fi; \
 	done; \
-	[ "$$fail" = 0 ] || { echo "ERROR: unresolvable load commands remain (see above)." >&2; exit 1; }
+	if [ "$(USE_GPL_LIBS)" != 1 ]; then \
+		for gpl in libcholmod libklu_cholmod librbio libspqr libumfpack; do \
+			if [ -d "$(IOS_FWKS_ROOT)/$$gpl.framework" ]; then \
+				echo "ERROR: GPL framework $$gpl.framework emitted with USE_GPL_LIBS=$(USE_GPL_LIBS)" >&2; \
+				fail=1; \
+			fi; \
+		done; \
+	fi; \
+	if [ "$(IOS_CODEGEN)" != 1 ]; then \
+		for cg in libjulia-codegen libLLVM; do \
+			if [ -d "$(IOS_FWKS_ROOT)/$$cg.framework" ]; then \
+				echo "ERROR: codegen framework $$cg.framework emitted with IOS_CODEGEN=$(IOS_CODEGEN)" >&2; \
+				fail=1; \
+			fi; \
+		done; \
+	fi; \
+	[ "$$fail" = 0 ] || { echo "ERROR: framework verification failed (see above)." >&2; exit 1; }
 
 # Codesign every framework.
 #
@@ -362,11 +392,14 @@ codesign:
 #
 # The dSYMs live OUTSIDE the frameworks (a dSYM inside an app bundle is
 # itself invalid).  UUID correctness: LC_UUID is fixed at link time —
-# install_name_tool surgery and codesigning don't change it — so dSYMs
-# generated from the packaged binaries match what ships.  Deps built
+# install_name_tool surgery, strip -S, and codesigning don't change it — so
+# dSYMs generated from the packaged binaries match what ships.  Deps built
 # without -g yield near-empty dSYMs; that still satisfies the UUID check
-# and provides symbol names.
+# and provides symbol names.  Once the dSYM is extracted, strip DWARF debug
+# symbols (`strip -S`) from the framework binary itself (leaving LC_UUID and
+# symbol tables intact for dladdr/dlsym) so shipped apps don't carry DWARF.
 IOS_DSYMS_ROOT := $(DESTDIR)$(prefix)/Frameworks-dSYMs
+IOS_STRIP_DEBUG ?= 1
 
 dsyms: install-libs
 	@set -e; \
@@ -380,6 +413,9 @@ dsyms: install-libs
 			echo "WARNING: dsymutil failed for $$fwname — App Store Connect" \
 			     "will warn about missing symbols for it" >&2; \
 			rm -rf "$(IOS_DSYMS_ROOT)/$$fwname.framework.dSYM"; \
+		fi; \
+		if [ "$(IOS_STRIP_DEBUG)" = 1 ]; then \
+			xcrun strip -S "$$bin"; \
 		fi; \
 	done
 
