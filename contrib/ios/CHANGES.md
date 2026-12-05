@@ -292,10 +292,15 @@ because the expensive pieces are shared:
    GPL SuiteSparse frameworks were emitted, runs `simulator-selftest` (17
    interpreted `ccall`s, BLAS/LAPACK, `SuiteSparse_jll`, `Zlib_jll`/`Zstd_jll`,
    and in-process Pkg gzip+zstd decompression), runs Tier 1 (JIT) and Tier 2
-   (interpreter), verifies **codegen-stub mode** (running `selftest` and
-   Tier 2 with `libjulia-codegen.framework` and `libLLVM.framework` removed),
-   and runs `make -C src analyze` over the iOS configuration.
-4. **`ios-build`** builds the device slice with the default `IOS_CODEGEN=0`
+   (interpreter), verifies **codegen-stub mode** (running default-mode
+   `selftest` and Tier 2 with `libjulia-codegen.framework` and
+   `libLLVM.framework` removed), and runs `make -C src analyze` over the iOS
+   configuration.
+4. **`ios-sim-nocodegen`** builds the simulator slice directly with the
+   default `IOS_CODEGEN=0` (minimal LLVM, no `libjulia-codegen` or `libLLVM`),
+   verifies the outputs, and runs default-mode `simulator-selftest` and Tier 2
+   in the simulator.
+5. **`ios-build`** builds the device slice with the default `IOS_CODEGEN=0`
    and verifies the artifacts (arm64 `IOS` platform, no GPL SuiteSparse, no
    `libjulia-codegen`/`libLLVM`).
 

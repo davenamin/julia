@@ -185,14 +185,19 @@ static const char *pkg_decompress_selftest_src =
 int main(int argc, char **argv)
 {
     int pkg_decompress = 0;
+    int default_mode = 0;
     int argi = 1;
     if (argi < argc && strcmp(argv[argi], "--pkg-decompress") == 0) {
         pkg_decompress = 1;
         argi++;
     }
+    else if (argi < argc && strcmp(argv[argi], "--default-mode") == 0) {
+        default_mode = 1;
+        argi++;
+    }
     if (argc - argi < 2) {
         fprintf(stderr,
-                "usage: %s [--pkg-decompress] <Julia.framework-path> <resources-dir> [writable-depot]\n",
+                "usage: %s [--pkg-decompress|--default-mode] <Julia.framework-path> <resources-dir> [writable-depot]\n",
                 argv[0]);
         return 2;
     }
@@ -203,7 +208,7 @@ int main(int argc, char **argv)
     if (pkg_decompress) {
         julia_ios_enable_jit();
     }
-    else {
+    else if (!default_mode) {
         // Mirrors an app launching on a device: the interpreter is the only
         // execution mode a device has, so select it here too rather than letting
         // the simulator's working JIT paper over a method the bake missed.
@@ -233,6 +238,14 @@ int main(int argc, char **argv)
         }
     }
     else {
+        if (default_mode) {
+            jl_value_t *ce = jl_eval_string("Base.JLOptions().compile_enabled == 3");
+            if (jl_exception_occurred() || ce == NULL || !jl_unbox_bool(ce)) {
+                fprintf(stderr,
+                        "simulator-selftest: expected compile_enabled==3 (min) in --default-mode without codegen\n");
+                rc = fail("default_mode compile_enabled check");
+            }
+        }
         // Which library ended up behind each BLAS/LAPACK symbol.  Informational:
         // Accelerate is present in the simulator, but a failure to forward it is
         // a warning on device rather than a fatal error, so it is not fatal here.
