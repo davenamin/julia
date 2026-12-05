@@ -473,6 +473,30 @@ jobs:
               exit 1
             fi
           done
+          test -f ios-out/Package.swift || { echo "::error::Package.swift was not generated"; exit 1; }
+          swift package --package-path ios-out dump-package > /tmp/pkg.json
+          python3 -c '
+          import json, os
+          p = json.load(open("/tmp/pkg.json"))
+          names = {t["name"] for t in p["targets"]}
+          assert "JuliaInit" in names, "JuliaInit target missing from Package.swift"
+          xcfws = {d[:-12] for d in os.listdir("ios-out/xcframeworks") if d.endswith(".xcframework")}
+          missing = xcfws - names
+          assert not missing, f"xcframeworks missing from Package.swift: {sorted(missing)}"
+          print(f"Package.swift valid ({len(xcfws)} binaryTargets + JuliaInit)")
+          '
+          lg2=build-ios-sim/install/Frameworks/libgit2.framework/libgit2
+          otool -L "$lg2" | tee /tmp/lg2-otool.txt
+          grep -q 'libssl\.framework/libssl' /tmp/lg2-otool.txt \
+            || { echo "::error::libgit2 is not linked against OpenSSL (libssl)"; exit 1; }
+          grep -q 'Security\.framework' /tmp/lg2-otool.txt \
+            || { echo "::error::libgit2 is not linked against Security.framework (SecTrust)"; exit 1; }
+          grep -q 'CoreFoundation\.framework' /tmp/lg2-otool.txt \
+            || { echo "::error::libgit2 is not linked against CoreFoundation.framework (SecTrust)"; exit 1; }
+          if nm -u "$lg2" | grep -q 'SSLCreateContext'; then
+            echo "::error::libgit2 still references deprecated SecureTransport (SSLCreateContext)"
+            exit 1
+          fi
 
       # No app bundle and no Xcode project: `simctl spawn` runs a plain Mach-O
       # built for the simulator platform.  julia_ios_init.c is compiled by the
@@ -766,6 +790,30 @@ jobs:
               exit 1
             fi
           done
+          test -f ios-out/Package.swift || { echo "::error::Package.swift was not generated"; exit 1; }
+          swift package --package-path ios-out dump-package > /tmp/pkg.json
+          python3 -c '
+          import json, os
+          p = json.load(open("/tmp/pkg.json"))
+          names = {t["name"] for t in p["targets"]}
+          assert "JuliaInit" in names, "JuliaInit target missing from Package.swift"
+          xcfws = {d[:-12] for d in os.listdir("ios-out/xcframeworks") if d.endswith(".xcframework")}
+          missing = xcfws - names
+          assert not missing, f"xcframeworks missing from Package.swift: {sorted(missing)}"
+          print(f"Package.swift valid ({len(xcfws)} binaryTargets + JuliaInit)")
+          '
+          lg2=build-ios-sim/install/Frameworks/libgit2.framework/libgit2
+          otool -L "$lg2" | tee /tmp/lg2-otool.txt
+          grep -q 'libssl\.framework/libssl' /tmp/lg2-otool.txt \
+            || { echo "::error::libgit2 is not linked against OpenSSL (libssl)"; exit 1; }
+          grep -q 'Security\.framework' /tmp/lg2-otool.txt \
+            || { echo "::error::libgit2 is not linked against Security.framework (SecTrust)"; exit 1; }
+          grep -q 'CoreFoundation\.framework' /tmp/lg2-otool.txt \
+            || { echo "::error::libgit2 is not linked against CoreFoundation.framework (SecTrust)"; exit 1; }
+          if nm -u "$lg2" | grep -q 'SSLCreateContext'; then
+            echo "::error::libgit2 still references deprecated SecureTransport (SSLCreateContext)"
+            exit 1
+          fi
 
       - name: Build the self-test and test-suite harnesses
         run: |
@@ -922,6 +970,30 @@ jobs:
               exit 1
             fi
           done
+          test -f ios-out/Package.swift || { echo "::error::Package.swift was not generated"; exit 1; }
+          swift package --package-path ios-out dump-package > /tmp/pkg.json
+          python3 -c '
+          import json, os
+          p = json.load(open("/tmp/pkg.json"))
+          names = {t["name"] for t in p["targets"]}
+          assert "JuliaInit" in names, "JuliaInit target missing from Package.swift"
+          xcfws = {d[:-12] for d in os.listdir("ios-out/xcframeworks") if d.endswith(".xcframework")}
+          missing = xcfws - names
+          assert not missing, f"xcframeworks missing from Package.swift: {sorted(missing)}"
+          print(f"Package.swift valid ({len(xcfws)} binaryTargets + JuliaInit)")
+          '
+          lg2=build-ios-device/install/Frameworks/libgit2.framework/libgit2
+          otool -L "$lg2" | tee /tmp/lg2-otool.txt
+          grep -q 'libssl\.framework/libssl' /tmp/lg2-otool.txt \
+            || { echo "::error::libgit2 is not linked against OpenSSL (libssl)"; exit 1; }
+          grep -q 'Security\.framework' /tmp/lg2-otool.txt \
+            || { echo "::error::libgit2 is not linked against Security.framework (SecTrust)"; exit 1; }
+          grep -q 'CoreFoundation\.framework' /tmp/lg2-otool.txt \
+            || { echo "::error::libgit2 is not linked against CoreFoundation.framework (SecTrust)"; exit 1; }
+          if nm -u "$lg2" | grep -q 'SSLCreateContext'; then
+            echo "::error::libgit2 still references deprecated SecureTransport (SSLCreateContext)"
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         if: always()
