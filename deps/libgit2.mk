@@ -24,13 +24,13 @@ endif
 
 LIBGIT2_OPTS := $(CMAKE_COMMON) -DCMAKE_BUILD_TYPE=Release -DUSE_THREADS=ON -DUSE_BUNDLED_ZLIB=OFF -DUSE_SSH=ON -DREGEX_BACKEND=pcre2 -DBUILD_CLI=OFF -DBUILD_TESTS=OFF
 ifeq ($(IOS),1)
-# Validate certificates against the device's trust store rather than a
-# bundled PEM.  libgit2's autodetection does find Security.framework on iOS,
-# but naming the backend turns a future mis-detection into a configure error
-# instead of a silent fallback to something that needs a CA bundle nothing
-# supplies -- `NetworkOptions.ca_roots()` returns nothing on Apple platforms,
-# on the assumption that the system store is in use.
-LIBGIT2_OPTS += -DUSE_HTTPS=SecureTransport
+# Use OpenSSL (already bundled for libcurl/libssh2) for TLS 1.3 and drop
+# Apple's deprecated SecureTransport API; libgit2-ios-openssl-sectrust.patch
+# delegates certificate and hostname verification to Apple's SecTrust API
+# (Security.framework + CoreFoundation.framework) so the device's system and
+# MDM trust store is used rather than a frozen PEM.
+LIBGIT2_OPTS += -DUSE_HTTPS=OpenSSL -DOPENSSL_ROOT_DIR=$(build_prefix) -DOPENSSL_USE_STATIC_LIBS=OFF
+LIBGIT2_OPTS += -DCMAKE_SHARED_LINKER_FLAGS="-framework Security -framework CoreFoundation"
 # The iPhoneOS SDK ships getentropy() in libSystem but not <sys/random.h>.
 # libgit2's check_function_exists passes on the link test, defines
 # GIT_RAND_GETENTROPY, and src/util/rand.c then fails to include the missing
@@ -67,7 +67,11 @@ endif
 
 LIBGIT2_SRC_PATH := $(SRCCACHE)/$(LIBGIT2_SRC_DIR)
 
-$(BUILDDIR)/$(LIBGIT2_SRC_DIR)/build-configured: $(LIBGIT2_SRC_PATH)/source-extracted
+$(LIBGIT2_SRC_PATH)/libgit2-ios-openssl-sectrust.patch-applied: $(LIBGIT2_SRC_PATH)/source-extracted
+	cd $(LIBGIT2_SRC_PATH) && patch -p1 -f < $(SRCDIR)/patches/libgit2-ios-openssl-sectrust.patch
+	echo 1 > $@
+
+$(BUILDDIR)/$(LIBGIT2_SRC_DIR)/build-configured: $(LIBGIT2_SRC_PATH)/source-extracted $(LIBGIT2_SRC_PATH)/libgit2-ios-openssl-sectrust.patch-applied
 	mkdir -p $(dir $@)
 	cd $(dir $@) && \
 	$(CMAKE) -G"Unix Makefiles" $(dir $<) $(LIBGIT2_OPTS)

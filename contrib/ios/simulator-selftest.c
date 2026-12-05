@@ -135,6 +135,17 @@ static const char *runtime_selftest_src =
 
     "  n += 1\n"
     "  try\n"
+    "    feats = ccall((:git_libgit2_features, LibGit2_jll.libgit2), Cint, ())\n"
+    "    ok = (feats & Cint(2)) != 0 && (feats & Cint(4)) != 0\n"
+    "    f += ok ? 0 : 1\n"
+    "    println(stderr, \"  LibGit2_jll HTTPS+SSH      -> features=\", feats,\n"
+    "            ok ? \"\" : \"  WRONG\")\n"
+    "  catch e\n"
+    "    f += 1; println(stderr, \"  LibGit2_jll HTTPS+SSH      -> \", sprint(showerror, e))\n"
+    "  end\n"
+
+    "  n += 1\n"
+    "  try\n"
     "    h = Libdl.dlopen(\"libjulia-internal\"; throw_error=false)\n"
     "    ok = h !== nothing\n"
     "    f += ok ? 0 : 1\n"
@@ -262,7 +273,7 @@ int main(int argc, char **argv)
             rc = fail("julia_ios_ccall_selftest");
         }
 
-        jl_eval_string("using SuiteSparse_jll, Zlib_jll, Zstd_jll, LinearAlgebra, Libdl");
+        jl_eval_string("using SuiteSparse_jll, Zlib_jll, Zstd_jll, LibGit2_jll, LinearAlgebra, Libdl");
         if (jl_exception_occurred()) {
             report_exception("loading runtime stdlibs");
             rc = fail("loading runtime stdlibs");
