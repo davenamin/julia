@@ -39,7 +39,7 @@ checked both before and after forwarding.
      Base.at_disable_library_threading(() -> BLAS.set_num_threads(1))
 --- a/src/blas.jl
 +++ b/src/blas.jl
-@@ -2246,6 +2246,141 @@ for (mmname, smname, elty) in
+@@ -2246,6 +2246,146 @@ for (mmname, smname, elty) in
      end
  end
  
@@ -121,7 +121,12 @@ checked both before and after forwarding.
 +    # Check for the decorated interface before forwarding, not after.  LBT
 +    # falls back to the undecorated LP64 symbols when the hint matches nothing,
 +    # and there is no way to un-forward a library once it is in the config.
-+    if Base.Libc.Libdl.dlsym(handle, ACCELERATE_ILP64_PROBE; throw_error = false) === nothing
++    has_ilp64 = try
++        Base.Libc.Libdl.dlsym(handle, ACCELERATE_ILP64_PROBE; throw_error = false) !== nothing
++    finally
++        Base.Libc.Libdl.dlclose(handle)
++    end
++    if !has_ilp64
 +        return 0, string("Accelerate has no `", ACCELERATE_ILP64_PROBE, "`; its ",
 +                         "ILP64 interface needs iOS 16.4 / macOS 13.3 or newer")
 +    end
