@@ -2113,7 +2113,7 @@ void jl_dump_native_impl(void *native_code,
     // Honor --target=<triple> override: clang-style late re-anchoring of the
     // emission target.  Codegen ran with the host triple, but MC respects a
     // late triple change for object emission.  Used for cross-compilation
-    // (e.g. host arm64-apple-darwin -> arm64-apple-ios14.0 for iOS sysimages).
+    // (e.g. host arm64-apple-darwin -> arm64-apple-ios16.4 for iOS sysimages).
     const bool target_override =
         (jl_options.target != NULL && jl_options.target[0] != '\0');
     if (target_override) {
