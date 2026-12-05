@@ -280,11 +280,11 @@ What works, and what does not:
 | | |
 |---|---|
 | integers and floats up to 64 bits, pointers, `Cstring` | yes |
-| boxed Julia values — `Any`, `String`, `Vector{T}`, mutable structs | yes, passed as the `jl_value_t*` codegen would pass |
+| boxed Julia values — `Any`, `String`, `Vector{T}`, `Memory{T}`, opaque types | yes, passed as the `jl_value_t*` codegen would pass |
 | `Ref{T}`, as an argument or a return type | yes — substituted the way codegen substitutes it, `Ptr{Cvoid}` in and `Any` out |
-| isbits structs and tuples by value, and returned by value | yes, at any size — registers, stack, or hidden return pointer as the ABI dictates |
+| concrete non-opaque structs and tuples (immutable or mutable) by value, and pointer-free ones returned by value | yes, at any size — registers, stack, or hidden return pointer as the ABI dictates |
 | any number of arguments | yes, spilling to the stack |
-| variadic callees | yes, but the signature must declare them |
+| variadic callees | yes, with C default promotions applied, provided the signature declares them |
 | `Int128` / `UInt128`, `Float16` | **no** — libffi has no type for these |
 | `VecElement` / SIMD vectors | **no** |
 | `@cfunction` | **no**, and cannot be made to work without executable memory |
@@ -324,8 +324,12 @@ Two ways to check it:
      ...
      cabs(3+4im)        -> 5.0
      ldiv(17, 5)        -> (3, 2)
+     cabs(mut struct)   -> 5.0
+     ldiv(mut return)   -> (3, 2)
+     ...
      snprintf varargs   -> "42 2.50"
-   julia_ios_ccall_selftest: 14/14 cases passed
+     snprintf promote   -> "-7 1.25"
+   julia_ios_ccall_selftest: 17/17 cases passed
    ```
 
    Each case catches its own error, so a signature the interpreter cannot

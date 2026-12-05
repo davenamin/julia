@@ -40,7 +40,7 @@
 //         contrib/ios/julia_ios_init.c contrib/ios/simulator-runtests.c \
 //         -o runtests
 //   xcrun simctl spawn booted ./runtests \
-//         <install>/Frameworks <resources> <depot> ios interp goto int
+//         <install>/Frameworks/Julia.framework <resources> <depot> ios interp goto int
 //
 // The resources tree must have been staged with IOS_STAGE_TESTS=1 (see
 // contrib/ios/build-xcframework.sh); a shipping app has no reason to carry
@@ -123,7 +123,7 @@ static void report_exception(const char *what)
 static void usage(const char *argv0)
 {
     fprintf(stderr,
-            "usage: %s <framework-dir> <resources-dir> <writable-depot> \\\n"
+            "usage: %s <Julia.framework-path> <resources-dir> <writable-depot> \\\n"
             "           <runtests|ios> <jit|interp> [test selection...]\n"
             "\n"
             "The test selection is passed through to test/choosetests.jl, so\n"
@@ -138,11 +138,11 @@ int main(int argc, char **argv)
         usage(argv[0]);
         return 2;
     }
-    const char *frameworks = argv[1];
-    const char *resources  = argv[2];
-    const char *depot      = argv[3];
-    const char *driver     = argv[4];
-    const char *mode       = argv[5];
+    const char *framework = argv[1];
+    const char *resources = argv[2];
+    const char *depot     = argv[3];
+    const char *driver    = argv[4];
+    const char *mode      = argv[5];
 
     const char *driver_file;
     if (strcmp(driver, "runtests") == 0)
@@ -189,7 +189,7 @@ int main(int argc, char **argv)
     jl_options.depwarn      = JL_OPTIONS_DEPWARN_ERROR;
     jl_options.startupfile  = JL_OPTIONS_STARTUPFILE_OFF;
 
-    if (julia_ios_init_with_paths(frameworks, resources, depot) != 0)
+    if (julia_ios_init_with_paths(framework, resources, depot) != 0)
         return fail("julia_ios_init_with_paths");
 
     // Hand the selection to the driver.  jl_set_ARGS fills Core.ARGS; it is
