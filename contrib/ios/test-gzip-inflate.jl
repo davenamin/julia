@@ -3,11 +3,12 @@
 # Check Pkg's spawn-free archive path against the subprocess path it replaces.
 #
 # stdlib/patches/Pkg-spawn-free-gzip.patch teaches Pkg.PlatformEngines to
-# decompress gzip in this process (zlib via Zlib_jll) instead of piping a
-# tarball through a bundled executable, because iOS forbids fork/exec for
-# third-party apps.  On iOS that path is the only one there is; everywhere
-# else `JULIA_PKG_NO_SUBPROCESS=1` selects it, which is what this script uses
-# to compare the two implementations on a machine that can run both.
+# decompress gzip (zlib via Zlib_jll) and zstd (libzstd via Zstd_jll) in this
+# process instead of piping a tarball through a bundled executable, because
+# iOS forbids fork/exec for third-party apps.  On iOS that path is the only
+# one there is; everywhere else `JULIA_PKG_NO_SUBPROCESS=1` selects it, which
+# is what this script uses to compare the two implementations on a machine
+# that can run both.
 #
 # Run it with the build's own julia, e.g.
 #
@@ -20,8 +21,8 @@ using Test, Pkg, Tar, SHA
 
 const PE = Pkg.PlatformEngines
 
-isdefined(PE, :GzipInflateStream) || error("""
-    Pkg.PlatformEngines has no GzipInflateStream, so
+(isdefined(PE, :GzipInflateStream) && isdefined(PE, :ZstdDecompressStream)) || error("""
+    Pkg.PlatformEngines is missing GzipInflateStream or ZstdDecompressStream, so
     stdlib/patches/Pkg-spawn-free-gzip.patch was not applied to this build's
     Pkg checkout.  Run `make distclean-Pkg && make` (patches are applied at
     extraction time; see deps/tools/stdlib-external.mk).""")
@@ -29,6 +30,7 @@ isdefined(PE, :GzipInflateStream) || error("""
 println("Base.IOS              = ", Base.IOS)
 println("PE.can_spawn()        = ", PE.can_spawn())
 println("Zlib_jll.libz_path    = ", PE.Zlib_jll.libz_path)
+println("Zstd_jll.libzstd_path = ", PE.Zstd_jll.libzstd_path)
 println("sizeof(PE.ZStream)    = ", sizeof(PE.ZStream))
 println()
 
@@ -56,12 +58,12 @@ function same_tree(a, b)
 end
 
 # Raw decompressed bytes, via each of the two implementations.
-inflate_bytes(tarball) = nospawn() do
+inproc_bytes(tarball) = nospawn() do
     PE.open_tarball(read, tarball)
 end
-sevenzip_bytes(tarball) = open(read, PE.get_extract_cmd(tarball))
+subproc_bytes(tarball) = open(read, PE.get_extract_cmd(tarball))
 
-@testset "Pkg spawn-free gzip" begin
+@testset "Pkg spawn-free decompression (gzip + zstd)" begin
     tmp = mktempdir()
 
     @testset "predicate" begin
@@ -71,88 +73,107 @@ sevenzip_bytes(tarball) = open(read, PE.get_extract_cmd(tarball))
         end
     end
 
-    # `package` compresses, which only the 7z path can do — so it also gives
-    # us archives that were definitely produced by the reference tool.
+    # `package` compresses via external tools — giving us reference archives
+    # for both gzip and zstd.
     small = make_tree(joinpath(tmp, "small"); nfiles = 4, filesize = 200)
     big   = make_tree(joinpath(tmp, "big");   nfiles = 40, filesize = 200_000)
-    small_gz = joinpath(tmp, "small.tar.gz")
-    big_gz   = joinpath(tmp, "big.tar.gz")
+    small_gz  = joinpath(tmp, "small.tar.gz")
+    big_gz    = joinpath(tmp, "big.tar.gz")
+    small_zst = joinpath(tmp, "small.tar.zst")
+    big_zst   = joinpath(tmp, "big.tar.zst")
 
     PE.can_spawn() || error("""
         This script compares the two implementations, so it has to run
-        somewhere both work — a machine that can spawn `7z`.  On a device
-        there is nothing to compare against.""")
+        somewhere both work — a machine that can spawn `7z`/`zstd`.  On a
+        device there is nothing to compare against.""")
     PE.package(small, small_gz)
     PE.package(big, big_gz)
+    PE.package(small, small_zst)
+    PE.package(big, big_zst)
+
+    @test PE.detect_archive_format(small_gz)  == "gzip"
+    @test PE.detect_archive_format(small_zst) == "zstd"
 
     # The reference tree hashes, taken through the path being replaced.
     small_hash = Base.SHA1(open(Tar.tree_hash, PE.get_extract_cmd(small_gz)))
     big_hash   = Base.SHA1(open(Tar.tree_hash, PE.get_extract_cmd(big_gz)))
 
-    @testset "decompressed bytes are identical" begin
-        @test inflate_bytes(small_gz) == sevenzip_bytes(small_gz)
-        @test inflate_bytes(big_gz) == sevenzip_bytes(big_gz)
-        # The big fixture must actually cross the stream's buffer boundaries,
-        # or the multi-fill path never runs.
-        @test length(inflate_bytes(big_gz)) > 8 * PE.Z_BUFSIZE
-    end
-
-    @testset "unpack" begin
-        for (name, gzf, src) in (("small", small_gz, small), ("big", big_gz, big))
-            with7z = joinpath(tmp, "7z-$name")
-            without = joinpath(tmp, "nospawn-$name")
-            PE.unpack(gzf, with7z)
-            nospawn() do
-                PE.unpack(gzf, without)
-            end
-            @test same_tree(with7z, without)
-            @test same_tree(with7z, src)
-            @test !isempty(relfiles(without))
+    for (fmt, small_arc, big_arc) in (("gzip", small_gz, big_gz),
+                                      ("zstd", small_zst, big_zst))
+        @testset "$fmt: decompressed bytes are identical" begin
+            @test inproc_bytes(small_arc) == subproc_bytes(small_arc)
+            @test inproc_bytes(big_arc) == subproc_bytes(big_arc)
+            # The big fixture must actually cross the stream's buffer
+            # boundaries, or the multi-fill path never runs.
+            @test length(inproc_bytes(big_arc)) > 8 * PE.Z_BUFSIZE
         end
-    end
 
-    @testset "verify_archive_tree_hash" begin
-        wrong = Base.SHA1("0" ^ 40)
-        for (gzf, hash) in ((small_gz, small_hash), (big_gz, big_hash))
-            @test PE.verify_archive_tree_hash(gzf, hash)
-            @test PE.verify_archive_tree_hash(gzf, wrong) == false
-            nospawn() do
-                @test PE.verify_archive_tree_hash(gzf, hash)
-                # A wrong hash must be rejected on its merits, not because
-                # decompression fell over.
-                @test PE.verify_archive_tree_hash(gzf, wrong) == false
+        @testset "$fmt: unpack" begin
+            for (name, arc, src) in (("small", small_arc, small), ("big", big_arc, big))
+                with_sub = joinpath(tmp, "sub-$fmt-$name")
+                without  = joinpath(tmp, "nospawn-$fmt-$name")
+                PE.unpack(arc, with_sub)
+                nospawn() do
+                    PE.unpack(arc, without)
+                end
+                @test same_tree(with_sub, without)
+                @test same_tree(with_sub, src)
+                @test !isempty(relfiles(without))
             end
         end
-    end
 
-    @testset "corrupt archive is reported, not crashed on" begin
-        bad = joinpath(tmp, "bad.tar.gz")
-        bytes = read(big_gz)
-        bytes[5000:5200] .= 0xff
-        write(bad, bytes)
-        nospawn() do
-            # Catches the failure and warns, exactly as the 7z path does when
-            # 7z exits nonzero.  (The warning below is expected output.)
-            @test PE.verify_archive_tree_hash(bad, big_hash) == false
-            # unpack lets it through, as a domain error rather than a spawn one.
-            @test_throws Exception PE.unpack(bad, joinpath(tmp, "bad-out"))
+        @testset "$fmt: verify_archive_tree_hash" begin
+            wrong = Base.SHA1("0" ^ 40)
+            for (arc, hash) in ((small_arc, small_hash), (big_arc, big_hash))
+                @test PE.verify_archive_tree_hash(arc, hash)
+                @test PE.verify_archive_tree_hash(arc, wrong) == false
+                nospawn() do
+                    @test PE.verify_archive_tree_hash(arc, hash)
+                    # A wrong hash must be rejected on its merits, not because
+                    # decompression fell over.
+                    @test PE.verify_archive_tree_hash(arc, wrong) == false
+                end
+            end
+        end
+
+        @testset "$fmt: corrupt archive is reported, not crashed on" begin
+            bad = joinpath(tmp, "bad-$fmt.tar")
+            bytes = read(big_arc)
+            bytes[5000:5200] .= 0xff
+            write(bad, bytes)
+            nospawn() do
+                # Catches the failure and warns, matching the subprocess path.
+                @test PE.verify_archive_tree_hash(bad, big_hash) == false
+                # unpack lets it through, as a domain error rather than a spawn one.
+                @test_throws Exception PE.unpack(bad, joinpath(tmp, "bad-out-$fmt"))
+            end
+        end
+
+        @testset "$fmt: truncated archive is an EOFError" begin
+            cut = joinpath(tmp, "cut-$fmt.tar")
+            write(cut, read(big_arc)[1:5000])
+            nospawn() do
+                @test_throws EOFError PE.open_tarball(read, cut)
+            end
         end
     end
 
-    @testset "truncated archive is an EOFError" begin
-        cut = joinpath(tmp, "cut.tar.gz")
-        write(cut, read(big_gz)[1:5000])
-        nospawn() do
-            @test_throws EOFError PE.open_tarball(read, cut)
+    @testset "concatenated frames/members" begin
+        for (fmt, small_arc) in (("gzip", small_gz), ("zstd", small_zst))
+            raw = read(small_arc)
+            expected = inproc_bytes(small_arc)
+            concat = joinpath(tmp, "concat-$fmt")
+            write(concat, vcat(raw, raw))
+            @test inproc_bytes(concat) == vcat(expected, expected)
         end
     end
 
     @testset "a format with no in-process decoder is refused by name" begin
-        zst = joinpath(tmp, "small.tar.zst")
-        PE.package(small, zst)
-        @test PE.detect_archive_format(zst) == "zstd"
+        xzf = joinpath(tmp, "fake.tar.xz")
+        write(xzf, UInt8[0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00, 0x00])
+        @test PE.detect_archive_format(xzf) == "xz"
         nospawn() do
-            @test_throws "zstd archive" PE.open_tarball(read, zst)
+            @test_throws "xz archive" PE.open_tarball(read, xzf)
         end
     end
 
