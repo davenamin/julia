@@ -1,6 +1,6 @@
 --- a/Project.toml
 +++ b/Project.toml
-@@ -23,6 +23,7 @@ SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
+@@ -23,6 +23,7 @@
  TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
  Tar = "a4e569a6-e804-4fa4-b0f3-eef7a1d5b13e"
  UUIDs = "cf7118a7-6976-5b1a-9a39-7adc72f591a4"
@@ -10,7 +10,7 @@
  
 --- a/src/PlatformEngines.jl
 +++ b/src/PlatformEngines.jl
-@@ -9,7 +9,7 @@ using Downloads.ArgTools: arg_write
+@@ -9,7 +9,7 @@
  using Base.ScopedValues: ScopedValue, @with
  import ...Pkg: Pkg, TOML, pkg_server, depots1, can_fancyprint, stderr_f, atomic_toml_write
  using ..MiniProgressBars
@@ -19,7 +19,7 @@
  
  export verify, unpack, package, download_verify_unpack, get_extract_cmd, detect_archive_format
  
-@@ -70,6 +70,339 @@ function findzstd()
+@@ -70,6 +70,492 @@
      error("zstd binary not found")
  end
  
@@ -40,17 +40,17 @@
 +    return !Base.IOS
 +end
 +
-+## In-process gzip decompression ############################################
++## In-process gzip and zstd decompression ##################################
 +#
 +# Every archive read goes through `open_tarball`, which hands `Tar` the
 +# decompressed stream.  `Tar` only ever wants an `IO`; where no process can be
-+# spawned, `GzipInflateStream` is that `IO`, produced by zlib inside this
-+# process.
++# spawned, `GzipInflateStream` (zlib via `Zlib_jll`) and `ZstdDecompressStream`
++# (libzstd via `Zstd_jll`) provide that `IO` inside this process.
 +#
-+# Which libz: `Zlib_jll`'s.  It is a stdlib whose library ships with Julia (not
-+# a downloaded artifact) and is already loaded into every process as a
-+# dependency of `LibCURL_jll`.  A system libz would work on Darwin but not
-+# elsewhere, and would be a second copy of a library already shipped.
++# Both JLLs are stdlibs whose libraries ship with Julia (not downloaded
++# artifacts) and are already loaded/bundled on iOS.
++
++abstract type BufferedDecompressStream <: IO end
 +
 +const Z_OK            = Cint(0)
 +const Z_STREAM_END    = Cint(1)
@@ -63,7 +63,7 @@
 +const Z_GZIP_WINDOW_BITS = Cint(15 + 16)
 +
 +# 128 KiB in and out.  Big enough that a package tarball is a few hundred
-+# `inflate` calls, small enough to be irrelevant next to the extracted files.
++# decompression calls, small enough to be irrelevant next to extracted files.
 +const Z_BUFSIZE = 128 * 1024
 +
 +"""
@@ -103,7 +103,7 @@
 +z_inflate_end(strm::Ptr{Cvoid}) = ccall((:inflateEnd, libz), Cint, (Ptr{Cvoid},), strm)
 +
 +"""
-+    GzipInflateStream(source::IO) <: IO
++    GzipInflateStream(source::IO) <: BufferedDecompressStream
 +
 +Read-only, non-seekable `IO` yielding the decompressed contents of the
 +gzip-compressed `source`.  Concatenated gzip members are decompressed in
@@ -114,7 +114,7 @@
 +and `close`.  `position` is deliberately left undefined, matching the process
 +pipe this replaces — `Tar.read_tarball` probes for it with `applicable`.
 +"""
-+mutable struct GzipInflateStream <: IO
++mutable struct GzipInflateStream <: BufferedDecompressStream
 +    source::IO
 +    stream::ZStream
 +    inbuf::Vector{UInt8}
@@ -166,7 +166,7 @@
 +finalize_inflate(s::GzipInflateStream) = end_inflate!(s)
 +
 +# Refill `inbuf` from the source.  Returns false at end of the source.
-+function fill_input!(s::GzipInflateStream)
++function fill_input!(s::BufferedDecompressStream)
 +    s.ipos <= s.iend && return true
 +    n = readbytes!(s.source, s.inbuf, length(s.inbuf))
 +    s.ipos = 1
@@ -240,29 +240,183 @@
 +    end
 +end
 +
-+Base.eof(s::GzipInflateStream) = fill_output!(s) == 0
 +Base.isopen(s::GzipInflateStream) = s.inflating
 +Base.isreadable(s::GzipInflateStream) = s.inflating
-+Base.iswritable(::GzipInflateStream) = false
 +
-+function Base.bytesavailable(s::GzipInflateStream)
++function Base.close(s::GzipInflateStream)
++    end_inflate!(s)
++    s.finished = true
++    s.opos, s.oend = 1, 0
++    return nothing
++end
++
++## In-process zstd decompression ############################################
++
++mutable struct ZSTDInBuffer
++    src::Ptr{UInt8}
++    size::Csize_t
++    pos::Csize_t
++end
++
++mutable struct ZSTDOutBuffer
++    dst::Ptr{UInt8}
++    size::Csize_t
++    pos::Csize_t
++end
++
++zstd_create_dstream() = ccall((:ZSTD_createDStream, libzstd), Ptr{Cvoid}, ())
++zstd_free_dstream(zds::Ptr{Cvoid}) = ccall((:ZSTD_freeDStream, libzstd), Csize_t, (Ptr{Cvoid},), zds)
++zstd_decompress_stream(zds::Ptr{Cvoid}, output::Ptr{Cvoid}, input::Ptr{Cvoid}) =
++    ccall((:ZSTD_decompressStream, libzstd), Csize_t, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
++          zds, output, input)
++zstd_is_error(code::Csize_t) = ccall((:ZSTD_isError, libzstd), Cuint, (Csize_t,), code)
++zstd_get_error_name(code::Csize_t) = ccall((:ZSTD_getErrorName, libzstd), Ptr{UInt8}, (Csize_t,), code)
++
++"""
++    ZstdDecompressStream(source::IO) <: BufferedDecompressStream
++
++Read-only, non-seekable `IO` yielding the decompressed contents of the
++zstd-compressed `source`.  Concatenated zstd frames are decompressed in
++sequence, as `zstd -dc` does.
++"""
++mutable struct ZstdDecompressStream <: BufferedDecompressStream
++    source::IO
++    dstream::Ptr{Cvoid}
++    in_s::ZSTDInBuffer
++    out_s::ZSTDOutBuffer
++    inbuf::Vector{UInt8}
++    ipos::Int
++    iend::Int
++    outbuf::Vector{UInt8}
++    opos::Int
++    oend::Int
++    in_frame::Bool         # currently inside an incomplete zstd frame
++    seen_frame::Bool       # completed at least one zstd frame
++    finished::Bool
++    name::String
++end
++
++function ZstdDecompressStream(source::IO; name::AbstractString = "<zstd stream>")
++    dstream = zstd_create_dstream()
++    dstream == C_NULL && error("ZSTD_createDStream failed while opening $name")
++    s = ZstdDecompressStream(source, dstream,
++                             ZSTDInBuffer(Ptr{UInt8}(C_NULL), 0, 0),
++                             ZSTDOutBuffer(Ptr{UInt8}(C_NULL), 0, 0),
++                             Vector{UInt8}(undef, Z_BUFSIZE), 1, 0,
++                             Vector{UInt8}(undef, Z_BUFSIZE), 1, 0,
++                             false, false, false, String(name))
++    finalizer(finalize_zstd, s)
++    return s
++end
++
++function zstd_error(s::ZstdDecompressStream, ret::Csize_t, what::AbstractString)
++    msg = zstd_get_error_name(ret)
++    detail = msg == C_NULL ? "" : ": " * unsafe_string(msg)
++    return ErrorException("$what failed while decompressing $(s.name)$detail")
++end
++
++function free_dstream!(s::ZstdDecompressStream)
++    if s.dstream != C_NULL
++        ptr = s.dstream
++        s.dstream = C_NULL
++        zstd_free_dstream(ptr)
++    end
++    return nothing
++end
++
++finalize_zstd(s::ZstdDecompressStream) = free_dstream!(s)
++
++function fill_output!(s::ZstdDecompressStream)
++    s.opos <= s.oend && return s.oend - s.opos + 1
++    s.finished && return 0
++    in_s, out_s = s.in_s, s.out_s
++    inbuf, outbuf = s.inbuf, s.outbuf
++    while true
++        have_input = fill_input!(s)
++        if !have_input && !s.in_frame
++            if s.seen_frame
++                s.finished = true
++                return 0
++            end
++            throw(EOFError())
++        end
++        in_len = have_input ? (s.iend - s.ipos + 1) : 0
++        ret, consumed, produced = GC.@preserve inbuf outbuf in_s out_s begin
++            in_s.src = have_input ? pointer(inbuf, s.ipos) : Ptr{UInt8}(C_NULL)
++            in_s.size = Csize_t(in_len)
++            in_s.pos = Csize_t(0)
++            out_s.dst = pointer(outbuf)
++            out_s.size = Csize_t(length(outbuf))
++            out_s.pos = Csize_t(0)
++            r = zstd_decompress_stream(s.dstream, pointer_from_objref(out_s),
++                                       pointer_from_objref(in_s))
++            c = Int(in_s.pos)
++            s.ipos += c
++            (r, c, Int(out_s.pos))
++        end
++        if zstd_is_error(ret) != 0
++            throw(zstd_error(s, ret, "ZSTD_decompressStream"))
++        end
++        if ret == 0
++            s.in_frame = false
++            s.seen_frame = true
++        else
++            s.in_frame = true
++        end
++        if produced > 0
++            s.opos = 1
++            s.oend = produced
++            return produced
++        end
++        if !have_input && s.in_frame
++            # Source reached EOF with no buffered output remaining and an
++            # unfinished zstd frame — truncated archive.
++            throw(EOFError())
++        end
++        if !have_input && !s.in_frame
++            s.finished = true
++            return 0
++        end
++        if consumed == 0
++            throw(ErrorException("ZSTD_decompressStream made no progress while decompressing $(s.name)"))
++        end
++    end
++end
++
++Base.isopen(s::ZstdDecompressStream) = s.dstream != C_NULL
++Base.isreadable(s::ZstdDecompressStream) = s.dstream != C_NULL
++
++function Base.close(s::ZstdDecompressStream)
++    free_dstream!(s)
++    s.finished = true
++    s.opos, s.oend = 1, 0
++    return nothing
++end
++
++## Shared BufferedDecompressStream IO methods ###############################
++
++Base.eof(s::BufferedDecompressStream) = fill_output!(s) == 0
++Base.iswritable(::BufferedDecompressStream) = false
++
++function Base.bytesavailable(s::BufferedDecompressStream)
 +    return s.opos <= s.oend ? s.oend - s.opos + 1 : 0
 +end
 +
-+function Base.read(s::GzipInflateStream, ::Type{UInt8})
++function Base.read(s::BufferedDecompressStream, ::Type{UInt8})
 +    fill_output!(s) == 0 && throw(EOFError())
 +    byte = s.outbuf[s.opos]
 +    s.opos += 1
 +    return byte
 +end
 +
-+function Base.unsafe_read(s::GzipInflateStream, p::Ptr{UInt8}, n::UInt)
++function Base.unsafe_read(s::BufferedDecompressStream, p::Ptr{UInt8}, n::UInt)
 +    remaining = Int(n)
 +    while remaining > 0
 +        avail = fill_output!(s)
 +        avail == 0 && throw(EOFError())
 +        take = min(avail, remaining)
-+        GC.@preserve s unsafe_copyto!(p, pointer(s.outbuf, s.opos), take)
++        outbuf = s.outbuf
++        GC.@preserve outbuf unsafe_copyto!(p, pointer(outbuf, s.opos), take)
 +        s.opos += take
 +        p += take
 +        remaining -= take
@@ -270,7 +424,7 @@
 +    return nothing
 +end
 +
-+function Base.readbytes!(s::GzipInflateStream, b::AbstractVector{UInt8},
++function Base.readbytes!(s::BufferedDecompressStream, b::AbstractVector{UInt8},
 +                         nb::Integer = length(b))
 +    Base.require_one_based_indexing(b)
 +    nb = Int(nb)
@@ -298,7 +452,7 @@
 +    return nread
 +end
 +
-+function Base.readavailable(s::GzipInflateStream)
++function Base.readavailable(s::BufferedDecompressStream)
 +    avail = fill_output!(s)
 +    avail == 0 && return UInt8[]
 +    bytes = s.outbuf[s.opos:(s.opos + avail - 1)]
@@ -306,8 +460,8 @@
 +    return bytes
 +end
 +
-+function Base.skip(s::GzipInflateStream, n::Integer)
-+    n < 0 && throw(ArgumentError("cannot skip backwards in a gzip stream"))
++function Base.skip(s::BufferedDecompressStream, n::Integer)
++    n < 0 && throw(ArgumentError("cannot skip backwards in a compressed stream"))
 +    remaining = Int(n)
 +    while remaining > 0
 +        avail = fill_output!(s)
@@ -319,33 +473,32 @@
 +    return s
 +end
 +
-+function Base.close(s::GzipInflateStream)
-+    end_inflate!(s)
-+    s.finished = true
-+    s.opos, s.oend = 1, 0
-+    return nothing
-+end
-+
 +"""
 +    open_tarball(f, tarball_path)
 +
 +Call `f(io)` with `io` streaming the decompressed contents of the compressed
 +`tarball_path`, and return its result.  Where a process can be spawned this is
-+`open(f, get_extract_cmd(tarball_path))`.  Where it cannot, gzip archives are
-+decompressed in this process; the other formats `get_extract_cmd` handles have
-+no in-process implementation and raise an error naming the format.
++`open(f, get_extract_cmd(tarball_path))`.  Where it cannot, gzip and zstd
++archives are decompressed in this process; the other formats `get_extract_cmd`
++handles have no in-process implementation and raise an error naming the format.
 +"""
 +function open_tarball(f, tarball_path::AbstractString)
 +    can_spawn() && return open(f, get_extract_cmd(tarball_path))
 +    format = detect_archive_format(tarball_path)
-+    format == "gzip" || error(
-+        """
-+        Cannot decompress $(repr(tarball_path)): it is a $format archive, and \
-+        this platform cannot spawn the external program Pkg decompresses those \
-+        with.  Only gzip archives can be read here."""
-+    )
++    StreamT = if format == "gzip"
++        GzipInflateStream
++    elseif format == "zstd"
++        ZstdDecompressStream
++    else
++        error(
++            """
++            Cannot decompress $(repr(tarball_path)): it is a $format archive, and \
++            this platform cannot spawn the external program Pkg decompresses those \
++            with.  Only gzip and zstd archives can be read here."""
++        )
++    end
 +    return open(tarball_path, "r") do file
-+        stream = GzipInflateStream(file; name = String(tarball_path))
++        stream = StreamT(file; name = String(tarball_path))
 +        try
 +            return f(stream)
 +        finally
@@ -359,16 +512,7 @@
  is_secure_url(url::AbstractString) =
      occursin(r"^(https://|\w+://(127\.0\.0\.1|localhost)(:\d+)?($|/))"i, url)
  
-@@ -270,6 +603,8 @@ function get_metadata_headers(url::AbstractString)
-     if occursin(r"/(registry|package|artifact)/", url)
-         if Sys.iswindows() && occursin(r"/registry/", url)
-             # Skip zstd for registries on Windows
-+        elseif !can_spawn()
-+            # Skip zstd where only gzip can be decompressed; see `open_tarball`
-         else
-             push!(headers, "Accept-Encoding" => "zstd, gzip")
-         end
-@@ -575,7 +910,9 @@ function unpack(
+@@ -575,7 +1061,9 @@
          dest::AbstractString;
          verbose::Bool = false,
      )
@@ -379,7 +523,7 @@
  end
  
  """
-@@ -585,6 +922,10 @@ Compress `src_dir` into a tarball located at `tarball_path`.
+@@ -585,6 +1073,10 @@
  Supports both gzip and zstd compression based on file extension.
  """
  function package(src_dir::AbstractString, tarball_path::AbstractString; io = stderr_f())
@@ -390,7 +534,7 @@
      rm(tarball_path, force = true)
      # Choose compression based on file extension (case-insensitive)
      tarball_lower = lowercase(tarball_path)
-@@ -714,7 +1055,7 @@ function download_verify_unpack(
+@@ -714,7 +1206,7 @@
              @info("Unpacking $(tarball_path) into $(dest)...")
          end
          isnothing(progress) || progress(10000, 10000; status = "unpacking")
@@ -399,7 +543,7 @@
              Tar.extract(io, dest, copy_symlinks = copy_symlinks())
          end
      finally
-@@ -866,7 +1207,7 @@ function verify_archive_tree_hash(compressed_tar::AbstractString, expected_hash:
+@@ -866,7 +1358,7 @@
      # tarball, tree hash verification requires that the file can i) be
      # decompressed and ii) is a proper archive.
      calc_hash = try
@@ -410,7 +554,7 @@
          return false
 --- a/src/Registry/Registry.jl
 +++ b/src/Registry/Registry.jl
-@@ -41,7 +41,7 @@ module Registry
+@@ -41,7 +41,7 @@
  import ..Pkg
  using ..Pkg: depots, depots1, printpkgstyle, stderr_f, isdir_nothrow, pathrepr, pkg_server,
      GitTools, atomic_toml_write, create_cachedir_tag
@@ -421,7 +565,7 @@
  
 --- a/src/Registry/registry_instance.jl
 +++ b/src/Registry/registry_instance.jl
-@@ -366,7 +366,7 @@ function uncompress_registry(compressed_tar::AbstractString)
+@@ -366,7 +366,7 @@
      data = Dict{String, String}()
      buf = Vector{UInt8}(undef, Tar.DEFAULT_BUFFER_SIZE)
      io = IOBuffer()

@@ -13,6 +13,10 @@
 #include <sys/stat.h>
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE && \
+    defined(TARGET_OS_SIMULATOR) && !TARGET_OS_SIMULATOR
+#include <os/proc.h>
+#endif
 #endif
 
 // Locate julia.h wherever the app's build settings expose it.  When the app
@@ -221,7 +225,7 @@ int julia_ios_init_with_paths(const char *framework_path,
         return -1;
     }
 
-#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE && \
+#if defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE && \
     defined(TARGET_OS_SIMULATOR) && !TARGET_OS_SIMULATOR
     // Physical device: iOS forbids third-party apps from mapping executable
     // memory, so the JIT cannot work — the first compilation attempt for a
@@ -233,6 +237,15 @@ int julia_ios_init_with_paths(const char *framework_path,
     // the JIT works, so it is unaffected by this default.
     if (!jit_requested)
         jl_options.compile_enabled = JL_OPTIONS_COMPILE_MIN;
+
+    // Seed Julia's GC heap hint from the iOS Jetsam per-process memory limit
+    // so GC triggers before Jetsam terminates the app.  Leave any caller-set
+    // value untouched.
+    if (jl_options.heap_size_hint == 0) {
+        size_t avail = os_proc_available_memory();
+        if (avail > 0)
+            jl_options.heap_size_hint = (uint64_t)(avail / 4 * 3);
+    }
 #endif
 
     // Never let `using` reach the precompiler.  The default
