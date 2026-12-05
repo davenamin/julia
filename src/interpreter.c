@@ -385,13 +385,11 @@ static jl_value_t *eval_value(jl_value_t *e, interpreter_state *s)
         if (nargs < 5 + nccallargs)
             jl_error("ccall: malformed foreigncall expression");
         size_t nroots = nargs - 5 - nccallargs;
-        // Roots: the callee and its library, the arguments, any trailing
-        // GC roots emitted by lowering, and the static-parameter-substituted
-        // rt and at.
+        // Roots: callee, library, static-parameter-substituted rt and at,
+        // ccall arguments, and any trailing GC roots emitted by lowering.
         jl_value_t **argv;
         JL_GC_PUSHARGS(argv, nccallargs + nroots + 4);
-        jl_value_t **callargs = argv + 2;
-        jl_value_t **rootargs = callargs + nccallargs;
+        jl_value_t **callargs = argv + 4;
         jl_value_t *callee = args[0];
         if (jl_is_expr(callee) && ((jl_expr_t*)callee)->head == jl_symbol("tuple")) {
             // A name, looked up in the given library or else in the process.
@@ -410,7 +408,7 @@ static jl_value_t *eval_value(jl_value_t *e, interpreter_state *s)
         for (size_t i = 0; i < nroots; i++) {
             jl_value_t *r = args[5 + nccallargs + i];
             if (!jl_is_long(r))
-                rootargs[i] = eval_value(r, s);
+                argv[4 + nccallargs + i] = eval_value(r, s);
         }
 
         // Substitute this method's static parameters into the declared types,
@@ -423,7 +421,7 @@ static jl_value_t *eval_value(jl_value_t *e, interpreter_state *s)
             if (jl_is_unionall((jl_value_t*)env)) {
                 if (jl_has_typevar_from_unionall(rt, env)) {
                     rt = jl_instantiate_type_in_env(rt, env, jl_svec_data(s->sparam_vals));
-                    rootargs[nroots] = rt;
+                    argv[2] = rt;
                 }
                 jl_svec_t *at2 = NULL;
                 for (size_t i = 0; i < nccallargs; i++) {
@@ -432,7 +430,7 @@ static jl_value_t *eval_value(jl_value_t *e, interpreter_state *s)
                         continue;
                     if (at2 == NULL) {
                         at2 = jl_svec_copy((jl_svec_t*)at);
-                        rootargs[nroots + 1] = (jl_value_t*)at2;
+                        argv[3] = (jl_value_t*)at2;
                     }
                     jl_svecset(at2, i,
                                jl_instantiate_type_in_env(ty, env, jl_svec_data(s->sparam_vals)));
