@@ -305,7 +305,11 @@ endif
 default: $(JULIA_BUILD_MODE) # contains either "debug" or "release"
 all: debug release
 
+ifeq ($(IOS)$(IOS_CODEGEN),10)
+release debug: %: libjulia-internal-% regenerate-compile_commands
+else
 release debug: %: libjulia-internal-% libjulia-codegen-% regenerate-compile_commands
+endif
 
 $(BUILDDIR):
 	mkdir -p $(BUILDDIR)
