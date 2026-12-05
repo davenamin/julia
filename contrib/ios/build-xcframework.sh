@@ -35,16 +35,13 @@
 #                     XCFramework (Project.toml, Manifest.toml,
 #                     packages/<Name>/, artifacts/<sha>/).
 #   REBUILD_SYSIMAGE  When set (=1), force the sysimage to rebuild before
-#                     each slice's `make`, without a clean.  The baked
-#                     sysimage (sys-o.a / sys.dylib) does NOT list your
-#                     IOS_SYSIMAGE_EXTRA_JL / _EXTRA_PROJECT as makefile
-#                     prerequisites, so editing those does not by itself
-#                     invalidate it — `make` would reuse the stale image.
-#                     This removes the stage-3/4 outputs so `make` rebakes
-#                     them with the current extras; the expensive base
-#                     sysbase.ji and the platform libraries are kept, so the
-#                     rebuild only re-runs the (few-minute) bake, not a
-#                     full ~30-60 min slice build.
+#                     each slice's `make`, without a clean.  Editing files
+#                     listed in IOS_SYSIMAGE_EXTRA_JL or Project/Manifest.toml
+#                     invalidates stage 3 automatically, but toggling build
+#                     flags (e.g. IOS_SYSIMAGE_COMPILE_ALL) or removing an
+#                     extra file does not.  This removes the stage-3/4 outputs
+#                     so `make` rebakes them while keeping the expensive base
+#                     sysbase.ji and platform libraries.
 #
 # Getting a usable log out of a failed build:
 #   Nothing here redirects output, so a failure is on your terminal — but
@@ -192,9 +189,10 @@ build_slice() {
          julia-release
 
     # Bundle the libraries into per-dylib frameworks at $install_prefix/Frameworks/.
+    # IOS_SKIP_BUILD=1: julia-release above already built everything in $builddir.
     make -C "$JULIA_SRC/contrib/ios" \
          BUILDROOT="$builddir" prefix="$install_prefix" \
-         IOS=1 IOS_PLATFORM="$platform" IOS_VERSION_MIN="$IOS_VERSION_MIN" \
+         IOS=1 IOS_SKIP_BUILD=1 IOS_PLATFORM="$platform" IOS_VERSION_MIN="$IOS_VERSION_MIN" \
          IOS_FRAMEWORK_NAME="$FRAMEWORK_NAME" \
          framework
 }

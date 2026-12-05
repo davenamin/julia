@@ -66,9 +66,11 @@ extern "C" {
 //
 // Also defaults JULIA_PKG_OFFLINE=true (App Store Guideline 2.5.2: apps may
 // not download and execute code, and `Pkg.add` at runtime would do exactly
-// that).  Pkg.resolve / Pkg.instantiate keep working against the bundled
-// depot.  A value the app sets in the environment BEFORE this call wins —
-// e.g. setenv("JULIA_PKG_OFFLINE", "false", 1) for a development build.
+// that) and JULIA_PKG_PRECOMPILE_AUTO=0 (Pkg auto-precompilation spawns
+// subprocesses, which iOS forbids).  Pkg.resolve / Pkg.instantiate keep
+// working against the bundled depot.  Any value the app sets in the
+// environment BEFORE this call wins — e.g. setenv("JULIA_PKG_OFFLINE",
+// "false", 1) for a development build.
 void julia_ios_set_paths(const char *resources_path,
                          const char *writable_depot_path);
 

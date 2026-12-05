@@ -82,33 +82,43 @@ framework_destdirs := $(addprefix $(IOS_FWKS_ROOT)/,$(IOS_FRAMEWORK_DIR) $(IOS_F
 $(framework_destdirs):
 	mkdir -p $@
 
-# Build the Julia shared libraries.  The sysimage is not built from here: it
-# is part of `julia-release` in the iOS BUILDROOT (see sysimage-ios.mk), which
-# contrib/ios/build-xcframework.sh runs before this makefile.
+# Build the Julia shared libraries in BUILDROOT.  Skipped when IOS_SKIP_BUILD=1
+# (used by contrib/ios/build-xcframework.sh, which has already run
+# `make -C $(BUILDROOT) ... julia-release`).
+IOS_SKIP_BUILD ?= 0
 build-julia:
-	$(MAKE) -C $(JULIAHOME) IOS=1 IOS_PLATFORM=$(IOS_PLATFORM) julia-src-release
+ifneq ($(IOS_SKIP_BUILD),1)
+	$(MAKE) -C $(BUILDROOT) IOS=1 IOS_PLATFORM=$(IOS_PLATFORM) julia-src-release
+endif
 
-# Generate Info.plist for the main iOS framework
+# Generate Info.plist for the main iOS framework.
+# CFBundleVersion must be a period-separated list of at most three
+# non-negative integers — a git SHA here fails App Store validation.
 $(IOS_FWDIR)/Info.plist: | $(framework_destdirs)
-	/usr/libexec/PlistBuddy -x -c "Clear dict" $@
-	/usr/libexec/PlistBuddy -x -c "Add :CFBundleName string $(IOS_FRAMEWORK_NAME)" $@
-	/usr/libexec/PlistBuddy -x -c "Add :CFBundleExecutable string $(IOS_FRAMEWORK_NAME)" $@
-	/usr/libexec/PlistBuddy -x -c "Add :CFBundleIdentifier string $(IOS_FRAMEWORK_BUNDLE_ID)" $@
-	@# CFBundleVersion must be a period-separated list of at most three
-	@# non-negative integers — a git SHA here fails App Store validation.
-	/usr/libexec/PlistBuddy -x -c "Add :CFBundleVersion string $(JULIA_MAJOR_VERSION).$(JULIA_MINOR_VERSION).$(JULIA_PATCH_VERSION)" $@
-	/usr/libexec/PlistBuddy -x -c "Add :CFBundleShortVersionString string $(JULIA_MAJOR_VERSION).$(JULIA_MINOR_VERSION).$(JULIA_PATCH_VERSION)" $@
-	/usr/libexec/PlistBuddy -x -c "Add :CFBundleSignature string ????" $@
-	/usr/libexec/PlistBuddy -x -c "Add :CFBundlePackageType string FMWK" $@
-	/usr/libexec/PlistBuddy -x -c "Add :CFBundleInfoDictionaryVersion string 6.0" $@
-	/usr/libexec/PlistBuddy -x -c "Add :MinimumOSVersion string $(IOS_VERSION_MIN)" $@
-	/usr/libexec/PlistBuddy -x -c "Add :CFBundleSupportedPlatforms array" $@
-	/usr/libexec/PlistBuddy -x -c "Add :CFBundleSupportedPlatforms:0 string $(IOS_PLIST_PLATFORM)" $@
-	/usr/libexec/PlistBuddy -x -c "Add :DTPlatformName string $(IOS_PLATFORM)" $@
-	/usr/libexec/PlistBuddy -x -c "Add :DTSDKName string $(IOS_PLATFORM)$(IOS_SDK_VERSION)" $@
-	/usr/libexec/PlistBuddy -x -c "Add :UIDeviceFamily array" $@
-	/usr/libexec/PlistBuddy -x -c "Add :UIDeviceFamily:0 integer 1" $@
-	/usr/libexec/PlistBuddy -x -c "Add :UIDeviceFamily:1 integer 2" $@
+	@{ \
+		printf '%s\n' \
+			'<?xml version="1.0" encoding="UTF-8"?>' \
+			'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+			'<plist version="1.0">' \
+			'<dict>'; \
+		printf '  <key>%s</key><string>%s</string>\n' \
+			CFBundleName "$(IOS_FRAMEWORK_NAME)" \
+			CFBundleExecutable "$(IOS_FRAMEWORK_NAME)" \
+			CFBundleIdentifier "$(IOS_FRAMEWORK_BUNDLE_ID)" \
+			CFBundleVersion "$(JULIA_MAJOR_VERSION).$(JULIA_MINOR_VERSION).$(JULIA_PATCH_VERSION)" \
+			CFBundleShortVersionString "$(JULIA_MAJOR_VERSION).$(JULIA_MINOR_VERSION).$(JULIA_PATCH_VERSION)" \
+			CFBundleSignature "????" \
+			CFBundlePackageType FMWK \
+			CFBundleInfoDictionaryVersion 6.0 \
+			MinimumOSVersion "$(IOS_VERSION_MIN)" \
+			DTPlatformName "$(IOS_PLATFORM)" \
+			DTSDKName "$(IOS_PLATFORM)$(IOS_SDK_VERSION)"; \
+		printf '%s\n' \
+			'  <key>CFBundleSupportedPlatforms</key><array><string>$(IOS_PLIST_PLATFORM)</string></array>' \
+			'  <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>' \
+			'</dict>' \
+			'</plist>'; \
+	} > $@
 
 # Generate the module map — use an umbrella header instead of an umbrella
 # directory so that the module works reliably inside XCFrameworks (umbrella

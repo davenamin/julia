@@ -93,7 +93,7 @@ $(HOST_LIBUV_BUILDDIR)/build-compiled: $(HOST_LIBUV_BUILDDIR)/build-configured
 	echo 1 > $@
 
 install-host-libuv: $(HOST_LIBUV_BUILDDIR)/build-compiled
-	$(MAKE) -C $(HOST_LIBUV_BUILDDIR) install
+	$(MAKE) -C $(HOST_LIBUV_BUILDDIR) prefix=$(abspath $(build_prefix)/host) install
 
 clean-host-libuv:
 	rm -rf $(HOST_LIBUV_BUILDDIR)
