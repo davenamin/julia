@@ -39,7 +39,7 @@ checked both before and after forwarding.
      Base.at_disable_library_threading(() -> BLAS.set_num_threads(1))
 --- a/src/blas.jl
 +++ b/src/blas.jl
-@@ -2246,6 +2246,146 @@ for (mmname, smname, elty) in
+@@ -2263,6 +2263,146 @@ for (mmname, smname, elty) in
      end
  end
  
