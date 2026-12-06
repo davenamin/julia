@@ -52,7 +52,7 @@ Almost every change is conditional on `IOS=1` in the build or on the
 | Path | Purpose |
 |---|---|
 | `sysimage-ios.mk` | The cross-targeted sysimage build: the host julia emits an iOS arm64 object via `--target`, which is then linked with the iOS SDK. |
-| `src/interpreter-ccall.c` | Apple ARM64 `ccall` dispatcher and 512-slot static `@cfunction` trampoline pool for interpreted code (no libffi, no writable-executable memory). |
+| `src/interpreter-ccall.c` | Apple ARM64 `ccall` dispatcher, named `llvmcall` intrinsic table, and 512-slot static `@cfunction` trampoline pool for interpreted code (no libffi, no writable-executable memory). |
 | `deps/patches/llvm-libunwind-ios-public-dyld-api.patch` | Replaces a private dyld call in libunwind with public API. |
 | `deps/patches/libgit2-ios-openssl-sectrust.patch` | Verifies libgit2 OpenSSL TLS peer certificates with Apple `SecTrustEvaluateWithError` on iOS (replacing deprecated SecureTransport). |
 | `deps/tools/objconv-fix-alignment.sh` | Wrapper for the OpenBLAS ILP64 symbol-suffixing step; restores the archive member alignment Apple's linker requires. |
@@ -201,24 +201,28 @@ directory is separate from `deps/patches/` because the two namespaces overlap
   `contrib/ios/Makefile` names frameworks by.  Absolute paths are not
   remapped.
 - `interpreter-ccall.c`, `interpreter.c`, `toplevel.c`, `julia_internal.h` —
-  perform both `:foreigncall` (`ccall`) and `:cfunction` (`@cfunction`) in the
-  interpreter using a self-contained Apple ARM64 (DarwinPCS) dispatcher and a
+  perform `:foreigncall` (`ccall`, `cdecl`, and named `llvmcall` intrinsics)
+  and `:cfunction` (`@cfunction`) in the interpreter using a self-contained
+  Apple ARM64 (DarwinPCS) dispatcher, a C intrinsic dispatch table, and a
   512-slot static trampoline pool in `__TEXT,__text`, requiring neither libffi
   nor executable-memory allocation.  Julia otherwise forces compilation of any
-  code containing `ccall` or `@cfunction`; on iOS only `llvmcall` still forces
-  codegen.  Types are passed the way codegen passes them: integers up to
-  `Int128`/`UInt128` (including Apple odd-register placement), `Float16`/
-  `Float32`/`Float64`, 64- and 128-bit `VecElement` NEON vectors, HFAs/HVAs,
-  empty structs, concrete non-opaque structs (immutable or mutable) at any
-  size (registers, stack, pass-by-ref, `x8` `sret`), `Ref{T}`, boxed values,
-  `ccall` and `cdecl`, static-parameter substitution, variadic callees with
-  Apple stack slots and C default promotions, trailing `:foreigncall` GC
-  roots, `gc_safe` calls, permanent deduplicated `@cfunction(f, ...)`
-  pointers, GC-finalized `@cfunction($closure, ...)` handles, and automatic
-  foreign-thread adoption (`jl_adopt_thread`).  Non-pointerfree struct
-  returns, atomic fields, inline `Union` fields, and non-C calling conventions
-  raise a descriptive error.  Other platforms keep the original behaviour,
-  including raising before any argument is evaluated.
+  code containing `ccall` or `@cfunction`; on iOS only raw-IR
+  `Core.Intrinsics.llvmcall` still forces codegen.  Types are passed the way
+  codegen passes them: integers up to `Int128`/`UInt128` (including Apple
+  odd-register placement), `Float16`/`Float32`/`Float64`, 64- and 128-bit
+  `VecElement` NEON vectors, HFAs/HVAs, empty structs, concrete non-opaque
+  structs (immutable or mutable) at any size (registers, stack, pass-by-ref,
+  `x8` `sret`), `Ref{T}`, boxed values, `ccall` and `cdecl`, named
+  `ccall("llvm.*", llvmcall, ...)` scalar/vector intrinsics and
+  `ccall("extern <sym>", llvmcall, ...)`, static-parameter substitution,
+  variadic callees with Apple stack slots and C default promotions, trailing
+  `:foreigncall` GC roots, `gc_safe` calls, permanent deduplicated
+  `@cfunction(f, ...)` pointers, GC-finalized `@cfunction($closure, ...)`
+  handles, and automatic foreign-thread adoption (`jl_adopt_thread`).
+  Non-pointerfree struct returns, atomic fields, inline `Union` fields,
+  unsupported `llvm.*` intrinsics, and non-C calling conventions raise a
+  descriptive error.  Other platforms keep the original behaviour, including
+  raising before any argument is evaluated.
 - `jitlayers.cpp` — on device builds with `IOS_CODEGEN=1`, raise a Julia
   error naming the method (`JL_NORETURN`) when code generation is attempted,
   instead of faulting on memory that cannot be made executable.  (With the
@@ -311,12 +315,14 @@ because the expensive pieces are shared:
 3. **`ios-sim`** builds the simulator slice (`IOS_CODEGEN=1`), verifies no
    GPL SuiteSparse frameworks were emitted, validates the generated
    `Package.swift` manifest and `libgit2`'s OpenSSL + SecTrust linkage, runs
-   `simulator-selftest` (29 interpreted `ccall` positive + error-reporting
-   cases, `dlload.c` fallback edge cases, `Sys.CPU_NAME`, Accelerate ILP64,
-   `SuiteSparse_jll`, `Zlib_jll`/`Zstd_jll`, `LibGit2` init + HTTPS/SSH, and
+   `simulator-selftest` (44 interpreted `ccall`/`@cfunction`/`llvmcall`
+   positive + error-reporting cases, 13 Apple Clang-compiled ARM64 ABI
+   cross-checks including foreign-thread `@cfunction`, `dlload.c` fallback edge
+   cases, `Sys.CPU_NAME`, Accelerate ILP64, `SuiteSparse_jll`, `Zlib_jll`/
+   `Zstd_jll`, `Downloads.download`, `LibGit2` init + HTTPS/SSH, and
    interpreter-mode Pkg gzip+zstd+Tar decompression), runs Tier 1 (JIT) and
    Tier 2 (interpreter), verifies **codegen-stub mode** (running default-mode
-   `selftest` including `@cfunction` rejection and Tier 2 with
+   `selftest` including `@cfunction` callbacks and Tier 2 with
    `libjulia-codegen.framework` and `libLLVM.framework` removed), and runs
    `make -C src analyze` over the iOS configuration.
 4. **`ios-sim-nocodegen`** builds the simulator slice directly with the
@@ -334,9 +340,9 @@ push.
 
 The simulator is the only place iOS-targeted code executes in CI, and what
 it shows has a boundary.  It defines `TARGET_OS_IPHONE`, so everything behind
-`_OS_IOS_` is live: the Apple ARM64 `ccall`/`@cfunction` interpreter, the
-sysctl CPU detection, the framework `dlopen` fallback, Accelerate forwarding.
-But it runs under macOS
+`_OS_IOS_` is live: the Apple ARM64 `ccall`/`@cfunction`/`llvmcall`
+interpreter, the sysctl CPU detection, the framework `dlopen` fallback,
+Accelerate forwarding.  But it runs under macOS
 rules — the JIT works, `fork`/`exec` succeed, the bundle is writable — so it
 cannot show anything caused by a device *restriction*.  For physical-device
 verification on real iOS hardware (W^X, read-only bundle, Jetsam
@@ -370,10 +376,12 @@ of `loading`) cannot run on iOS and are not part of either selection.
 
 - Simulator slices are arm64 only (Apple-silicon hosts).
 - Code outside the sysimage is interpreted on a device.  It can perform full
-  Apple ARM64 `ccall`s and `@cfunction` callbacks (up to 512 simultaneously
-  live trampoline slots), but `llvmcall`, non-C calling conventions, and
-  structs with atomic or inline `Union` fields require compilation into the
-  sysimage.
+  Apple ARM64 `ccall`s, named `ccall("llvm.*", llvmcall, ...)` /
+  `ccall("extern <sym>", llvmcall, ...)` intrinsics, and `@cfunction` callbacks
+  (up to 512 simultaneously live trampoline slots), but raw-IR
+  `Core.Intrinsics.llvmcall(...)`, unsupported/arch-specific `llvm.*`
+  intrinsics, non-C calling conventions, and structs with atomic or inline
+  `Union` fields require compilation into the sysimage.
 - Only pure-Julia packages can be baked into the sysimage.  A package with a
   binary (`_jll`) dependency needs that library built for iOS and shipped as
   a framework, which nothing here automates.
