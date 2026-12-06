@@ -168,12 +168,58 @@ subproc_bytes(tarball) = open(read, PE.get_extract_cmd(tarball))
         end
     end
 
-    @testset "a format with no in-process decoder is refused by name" begin
-        xzf = joinpath(tmp, "fake.tar.xz")
-        write(xzf, UInt8[0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00, 0x00])
-        @test PE.detect_archive_format(xzf) == "xz"
-        nospawn() do
-            @test_throws "xz archive" PE.open_tarball(read, xzf)
+    @testset "incremental reads, bytesavailable, eof, and idempotent close" begin
+        for (fmt, arc) in (("gzip", small_gz), ("zstd", small_zst))
+            expected = inproc_bytes(arc)
+            got = UInt8[]
+            nospawn() do
+                PE.open_tarball(arc) do io
+                    @test !eof(io)
+                    # Exercise byte-by-byte read(::IO, UInt8), odd chunk readbytes!,
+                    # and bytesavailable across the internal buffer.
+                    push!(got, read(io, UInt8))
+                    @test bytesavailable(io) >= 0
+                    chunk = Vector{UInt8}(undef, 13)
+                    while !eof(io)
+                        nr = readbytes!(io, chunk, length(chunk))
+                        nr == 0 && break
+                        append!(got, @view chunk[1:nr])
+                    end
+                    @test eof(io)
+                    close(io)
+                    close(io) # second close must be a safe no-op
+                end
+            end
+            @test got == expected
+        end
+    end
+
+    @testset "empty-directory tarball round-trip" begin
+        empty_src = mkpath(joinpath(tmp, "empty-src"))
+        for (fmt, ext) in (("gzip", "tar.gz"), ("zstd", "tar.zst"))
+            arc = joinpath(tmp, "empty.$ext")
+            PE.package(empty_src, arc)
+            out = joinpath(tmp, "empty-out-$fmt")
+            nospawn() do
+                PE.unpack(arc, out)
+            end
+            @test isdir(out)
+            @test isempty(relfiles(out))
+        end
+    end
+
+    @testset "formats with no in-process decoder are refused by name" begin
+        for (fmt, ext, magic) in (
+            ("xz",    "tar.xz",  UInt8[0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00, 0x00]),
+            ("bzip2", "tar.bz2", UInt8[0x42, 0x5A, 0x68, 0x39, 0x31, 0x41, 0x59]),
+            ("lz4",   "tar.lz4", UInt8[0x04, 0x22, 0x4D, 0x18, 0x64, 0x40, 0xa7]),
+        )
+            f = joinpath(tmp, "fake.$ext")
+            write(f, magic)
+            @test PE.detect_archive_format(f) == fmt
+            nospawn() do
+                @test_throws "$fmt archive" PE.open_tarball(read, f)
+            end
         end
     end
 
