@@ -125,7 +125,7 @@ _Static_assert(sizeof(jl_arm64_frame_t) == 208, "jl_arm64_frame_t size");
 
 // Forward-declare the C dispatcher invoked by the assembly cfunction stubs.
 __attribute__((used, visibility("hidden")))
-void jl_ios_cfunc_dispatch(uint32_t slot, jl_arm64_frame_t *frame);
+void jl_ios_cfunc_dispatch(uint32_t slot, jl_arm64_frame_t *frame) JL_NOTSAFEPOINT_ENTER;
 
 #if defined(_CPU_AARCH64_)
 
@@ -368,7 +368,8 @@ static int ccall_boxed(jl_value_t *ty) JL_NOTSAFEPOINT
 // otherwise 0.
 static uint32_t abi_short_vec_size(jl_datatype_t *dt) JL_NOTSAFEPOINT
 {
-    if (dt->name->mutabl || dt->layout == NULL || jl_is_layout_opaque(dt->layout))
+    if (!dt->isconcretetype || dt->types == NULL || dt->name->mutabl ||
+            dt->layout == NULL || jl_is_layout_opaque(dt->layout))
         return 0;
     if (dt->layout->npointers || !dt->layout->flags.isbitsegal || dt->layout->flags.haspadding)
         return 0;
@@ -378,15 +379,16 @@ static uint32_t abi_short_vec_size(jl_datatype_t *dt) JL_NOTSAFEPOINT
     uint32_t sz = jl_datatype_size(dt);
     if (sz != 8 && sz != 16)
         return 0;
-    jl_value_t *ft0 = jl_field_type(dt, 0);
-    if (!jl_is_datatype(ft0) || ((jl_datatype_t*)ft0)->name != jl_vecelement_typename)
+    jl_value_t *ft0 = jl_field_type_concrete(dt, 0);
+    if (!jl_is_datatype(ft0) || ((jl_datatype_t*)ft0)->name != jl_vecelement_typename ||
+            ((jl_datatype_t*)ft0)->types == NULL)
         return 0;
-    jl_value_t *ft00 = jl_field_type((jl_datatype_t*)ft0, 0);
+    jl_value_t *ft00 = jl_field_type_concrete((jl_datatype_t*)ft0, 0);
     if (!jl_is_datatype(ft00) || ((jl_datatype_t*)ft00)->layout == NULL ||
             ((jl_datatype_t*)ft00)->layout->nfields != 0)
         return 0;
     for (size_t i = 1; i < nf; i++) {
-        if (jl_field_type(dt, i) != ft0)
+        if (jl_field_type_concrete(dt, i) != ft0)
             return 0;
     }
     return sz;
@@ -1091,16 +1093,20 @@ typedef struct {
     uint32_t    hfa_elem_size;
 } cfunc_arg_loc_t;
 
-__attribute__((used, visibility("hidden")))
-void jl_ios_cfunc_dispatch(uint32_t slot, jl_arm64_frame_t *frame)
+// Separated into a NOINLINE helper so Clang cannot CSE the `JL_CONST_FUNC`
+// `jl_get_pgcstack()` inside `jl_current_task` / `JL_GC_PUSH` with the NULL
+// check performed before `jl_adopt_thread()` in `jl_ios_cfunc_dispatch`.
+static NOINLINE void jl_ios_cfunc_dispatch_adopted(uint32_t slot, jl_arm64_frame_t *frame,
+                                                   int adopted)
+    JL_NOTSAFEPOINT_LEAVE JL_NOTSAFEPOINT_ENTER
 {
-    // Adopt foreign OS threads on first entry, matching compiled `@cfunction`.
-    if (jl_get_pgcstack() == NULL)
-        jl_adopt_thread();
-
     jl_task_t *ct = jl_current_task;
     jl_ptls_t ptls = ct->ptls;
     int8_t gc_state = jl_gc_unsafe_enter(ptls);
+    // Match `src/llvm-ptls.cpp`: a freshly adopted foreign OS thread must
+    // return to C in `JL_GC_STATE_SAFE` so GC on Julia threads never deadlocks.
+    if (adopted)
+        gc_state = JL_GC_STATE_SAFE;
 
     jl_value_t *fobj = NULL;
     jl_value_t *declrt = NULL;
@@ -1404,6 +1410,17 @@ void jl_ios_cfunc_dispatch(uint32_t slot, jl_arm64_frame_t *frame)
     jl_gc_unsafe_leave(ptls, gc_state);
 }
 
+__attribute__((used, visibility("hidden")))
+void jl_ios_cfunc_dispatch(uint32_t slot, jl_arm64_frame_t *frame) JL_NOTSAFEPOINT_ENTER
+{
+    int adopted = 0;
+    if (jl_get_pgcstack() == NULL) {
+        jl_adopt_thread();
+        adopted = 1;
+    }
+    jl_ios_cfunc_dispatch_adopted(slot, frame, adopted);
+}
+
 static void abi_prepare_call_args(jl_svec_t *at, jl_value_t **argv, size_t nargs,
                                   jl_arm64_type_t *atypes)
 {
@@ -1697,19 +1714,20 @@ static int llvm_is_bool_vec(jl_value_t *ty, uint32_t nlanes) JL_NOTSAFEPOINT
     if (!jl_is_datatype(ty))
         return 0;
     jl_datatype_t *dt = (jl_datatype_t*)ty;
-    if (!dt->isconcretetype || dt->name->mutabl || dt->layout == NULL ||
+    if (!dt->isconcretetype || dt->types == NULL || dt->name->mutabl || dt->layout == NULL ||
             jl_is_layout_opaque(dt->layout) || dt->layout->npointers != 0 ||
             !dt->layout->flags.isbitsegal || dt->layout->flags.haspadding)
         return 0;
     if (dt->layout->nfields != nlanes || jl_datatype_size(dt) != nlanes)
         return 0;
-    jl_value_t *ft0 = jl_field_type(dt, 0);
-    if (!jl_is_datatype(ft0) || ((jl_datatype_t*)ft0)->name != jl_vecelement_typename)
+    jl_value_t *ft0 = jl_field_type_concrete(dt, 0);
+    if (!jl_is_datatype(ft0) || ((jl_datatype_t*)ft0)->name != jl_vecelement_typename ||
+            ((jl_datatype_t*)ft0)->types == NULL)
         return 0;
-    if (jl_field_type((jl_datatype_t*)ft0, 0) != (jl_value_t*)jl_bool_type)
+    if (jl_field_type_concrete((jl_datatype_t*)ft0, 0) != (jl_value_t*)jl_bool_type)
         return 0;
     for (size_t i = 1; i < nlanes; i++) {
-        if (jl_field_type(dt, i) != ft0)
+        if (jl_field_type_concrete(dt, i) != ft0)
             return 0;
     }
     return 1;
