@@ -341,7 +341,7 @@ static int run_arm64_clang_abi_selftest(void)
         "    ok = rc_cb == Cint(0); f += ok ? 0 : 1\n"
         "    println(stderr, \"  clang->@cfunction  -> rc=\", rc_cb, ok ? \"\" : \"  WRONG\")\n"
         "    ct = @cfunction(cb_thread, Cint, (Cint,))\n"
-        "    n += 1; rt = ccall(p_pth, Cint, (Ptr{Cvoid}, Cint), ct, Cint(13))\n"
+        "    n += 1; rt = @ccall gc_safe=true \\$p_pth(ct::Ptr{Cvoid}, Cint(13)::Cint)::Cint\n"
         "    ok = rt == Cint(40); f += ok ? 0 : 1\n"
         "    println(stderr, \"  pthread @cfunction -> \", rt, ok ? \"\" : \"  WRONG\")\n"
         "    println(stderr, \"simulator-selftest clang-abi: \", n - f, \"/\", n, \" checks passed\")\n"
