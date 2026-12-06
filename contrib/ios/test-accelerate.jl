@@ -58,16 +58,20 @@ restore!() = (B.lbt_forward(OPENBLAS; clear = true);
 function probe_accelerate_symbols(io = stdout)
     handle = Libdl.dlopen(B.ACCELERATE_PATH; throw_error = false)
     handle === nothing && return println(io, "Accelerate did not dlopen")
-    println(io, "dlsym probe of ", B.ACCELERATE_PATH, ":")
-    for stem in ("dgemm", "isamax", "dpotrf", "dgetrf")
-        for name in (stem * "_", stem * "\$NEWLAPACK\$ILP64",
-                     stem * "_\$NEWLAPACK\$ILP64", stem * "\$NEWLAPACK",
-                     stem * "_\$NEWLAPACK")
-            found = Libdl.dlsym(handle, name; throw_error = false) !== nothing
-            println(io, "    ", rpad(name, 34), found ? "present" : "missing")
+    try
+        println(io, "dlsym probe of ", B.ACCELERATE_PATH, ":")
+        for stem in ("dgemm", "isamax", "dpotrf", "dgetrf")
+            for name in (stem * "_", stem * "\$NEWLAPACK\$ILP64",
+                         stem * "_\$NEWLAPACK\$ILP64", stem * "\$NEWLAPACK",
+                         stem * "_\$NEWLAPACK")
+                found = Libdl.dlsym(handle, name; throw_error = false) !== nothing
+                println(io, "    ", rpad(name, 34), found ? "present" : "missing")
+            end
         end
+        println(io)
+    finally
+        Libdl.dlclose(handle)
     end
-    println(io)
 end
 
 # What libblastrampoline made of it, once forwarded: a library can be accepted
@@ -101,6 +105,9 @@ end
         @test n == 0
         @test occursin("JULIA_NO_ACCELERATE", why)
         @test backing("dgemm_") == before
+        buf = IOBuffer()
+        B.report(buf)
+        @test occursin("dgemm_", String(take!(buf)))
     end
 
     if Sys.isapple()

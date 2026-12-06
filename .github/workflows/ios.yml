@@ -847,6 +847,13 @@ jobs:
                 "$PWD/ios-out/julia-runtime-resources" \
                 "$RUNNER_TEMP/depot"
 
+      - name: Run in-process Pkg decompression (gzip + zstd, no codegen / no JIT)
+        run: |
+          xcrun simctl spawn "$SIM_UDID" "$PWD/selftest" --default-mode --pkg-decompress \
+                "$PWD/build-ios-sim/install/Frameworks/Julia.framework" \
+                "$PWD/ios-out/julia-runtime-resources" \
+                "$RUNNER_TEMP/depot-pkg"
+
       - name: "Tier 2: Julia's test suite under the interpreter (IOS_CODEGEN=0)"
         env:
           TIER2_TESTS: "goto some ordering osutils version meta"

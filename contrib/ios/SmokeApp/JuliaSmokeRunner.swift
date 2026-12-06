@@ -135,8 +135,23 @@ public enum JuliaSmokeRunner {
         record("julia_ios_blas_report", blasRc == 0, "rc=\(blasRc)")
 
         let ccallFailures = julia_ios_ccall_selftest()
-        record("julia_ios_ccall_selftest (17 cases)", ccallFailures == 0,
-               ccallFailures == 0 ? "17/17 passed" : "\(ccallFailures) failure(s)")
+        record("julia_ios_ccall_selftest (libffi)", ccallFailures == 0,
+               ccallFailures == 0 ? "all cases passed" : "\(ccallFailures) failure(s)")
+
+        #if !targetEnvironment(simulator)
+        let (cfuncRejected, cfuncErr) = evalBool("""
+            let m = Module()
+                Core.eval(m, :(f() = @cfunction(identity, Any, (Any,))))
+                try
+                    Base.invokelatest(m.f)
+                    false
+                catch e
+                    occursin("cfunction", sprint(showerror, e))
+                end
+            end
+        """)
+        record("@cfunction rejected without crash", cfuncRejected, cfuncErr)
+        #endif
 
         let (envOk, envDetail) = evalBool("""
             Base.IOS === true &&
