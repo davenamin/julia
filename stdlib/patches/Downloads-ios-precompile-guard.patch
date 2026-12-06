@@ -1,0 +1,25 @@
+--- a/src/Downloads.jl
++++ b/src/Downloads.jl
+@@ -567,13 +567,15 @@
+ end
+ 
+ # Precompile
+-let
+-    Curl.__init__()
+-    d = Downloader()
+-    f = mktemp()[1]
+-    download("file://" * f; downloader=d)
+-    precompile(Tuple{typeof(Downloads.download), String, String})
+-    precompile(Tuple{typeof(Downloads.Curl.status_2xx_ok), Int64})
++if Base.generating_output()
++    let
++        Curl.__init__()
++        d = Downloader()
++        f = mktemp()[1]
++        download("file://" * f; downloader=d)
++        precompile(Tuple{typeof(Downloads.download), String, String})
++        precompile(Tuple{typeof(Downloads.Curl.status_2xx_ok), Int64})
++    end
+ end
+ 
+ end # module
