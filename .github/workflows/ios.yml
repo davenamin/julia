@@ -454,7 +454,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: build-ios-sim/usr
-          key: ${{ steps.iosdeps.outputs.cache-primary-key }}
+          key: iosdeps-sim-cg1-${{ hashFiles('deps/*.version', 'deps/*.mk', 'deps/patches/**', 'deps/checksums/**', 'Make.inc') }}
 
       - name: Verify simulator outputs (no GPL libs, arm64 simulator Mach-O)
         run: |
@@ -766,7 +766,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: build-ios-sim/usr
-          key: ${{ steps.iosdeps.outputs.cache-primary-key }}
+          key: iosdeps-sim-cg0-${{ hashFiles('deps/*.version', 'deps/*.mk', 'deps/patches/**', 'deps/checksums/**', 'Make.inc') }}
 
       - name: Verify non-codegen simulator outputs
         run: |
@@ -947,7 +947,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: build-ios-device/usr
-          key: ${{ steps.iosdeps.outputs.cache-primary-key }}
+          key: iosdeps-device-cg0-${{ hashFiles('deps/*.version', 'deps/*.mk', 'deps/patches/**', 'deps/checksums/**', 'Make.inc') }}
 
       # A wrong-architecture object, a stray GPL SuiteSparse library, or a
       # stray codegen/LLVM framework must fail the build here rather than
