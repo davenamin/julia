@@ -242,7 +242,7 @@ static const char *pkg_decompress_selftest_src =
     "  PE.unpack(tarzstp, out_zst)\n"
     "  read(joinpath(out_gz, \"hello.txt\"), String) == \"hello ios tar\\n\" || error(\"bad tar.gz unpack\")\n"
     "  read(joinpath(out_zst, \"hello.txt\"), String) == \"hello ios tar\\n\" || error(\"bad tar.zst unpack\")\n"
-    "  th = Base.SHA1(Tar.tree_hash(out_gz))\n"
+    "  th = Base.SHA1(Tar.tree_hash(IOBuffer(raw_tar)))\n"
     "  PE.verify_archive_tree_hash(targzp, th) || error(\"tar.gz tree hash mismatch\")\n"
     "  PE.verify_archive_tree_hash(tarzstp, th) || error(\"tar.zst tree hash mismatch\")\n"
     "  PE.verify_archive_tree_hash(targzp, Base.SHA1(\"0\"^40)) && error(\"wrong hash accepted\")\n"
@@ -338,9 +338,9 @@ int main(int argc, char **argv)
             // descriptive error rather than faulting.
             jl_value_t *cf_ok = jl_eval_string(
                 "let m = Module()\n"
-                "  Core.eval(m, :(f() = @cfunction(identity, Any, (Any,))))\n"
+                "  fn = Core.eval(m, :(f() = @cfunction(identity, Any, (Any,))))\n"
                 "  try\n"
-                "    Base.invokelatest(m.f)\n"
+                "    Base.invokelatest(fn)\n"
                 "    false\n"
                 "  catch e\n"
                 "    occursin(\"cfunction\", sprint(showerror, e))\n"
