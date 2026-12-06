@@ -237,7 +237,7 @@ make -C contrib/ios BUILDROOT=$PWD/build-ios-device \
 |---|---|---|
 | Structural checks (Linux/macOS, seconds) | `contrib/ios/ci-checks.sh` (`--offline` to skip GitHub patch fetches) | Fork-local patches apply cleanly, `JLOptions` layout, iOS-only C/C++ compilation, workflow YAML/bash syntax, `sysimage-ios.mk` expansion (on macOS). |
 | Host stdlib patch tests | `./usr/bin/julia --startup-file=no contrib/ios/test-gzip-inflate.jl`<br>`./usr/bin/julia --startup-file=no contrib/ios/test-accelerate.jl` | Spawn-free gzip + zstd decompression vs subprocess `7z`/`zstd`; Accelerate ILP64 forwarding & numerics vs OpenBLAS. |
-| Simulator self-test | Build `contrib/ios/simulator-selftest.c` + `julia_ios_init.c` against `build-ios-sim/install/Frameworks` and run via `xcrun simctl spawn` | Interpreted `ccall` (libffi), `dlload.c` framework fallback, `Sys.CPU_NAME`, `SuiteSparse_jll` (no GPL), `Zlib_jll`/`Zstd_jll`, `LibGit2_jll` HTTPS/SSH, Accelerate ILP64, init defaults, and `--pkg-decompress` (in-process gzip/zstd/Tar without JIT). |
+| Simulator self-test | Build `contrib/ios/simulator-selftest.c` + `julia_ios_init.c` against `build-ios-sim/install/Frameworks` and run via `xcrun simctl spawn` | Interpreted Apple ARM64 `ccall` & static `@cfunction` trampolines (including Clang-verified ABI tests for `Float16`, `Int128`, `VecElement`/HVA, mixed stack packing, >512B `sret`, foreign pthread callbacks), `Downloads.download("file://...")`, `dlload.c` framework fallback, `Sys.CPU_NAME`, `SuiteSparse_jll` (no GPL), `Zlib_jll`/`Zstd_jll`, `LibGit2_jll` HTTPS/SSH, Accelerate ILP64, init defaults, and `--pkg-decompress` (in-process gzip/zstd/Tar without JIT). |
 | Simulator Julia test suite | Build `contrib/ios/simulator-runtests.c` with `IOS_STAGE_TESTS=1` and run `runtests jit ...` or `ios interp ...` | Upstream Julia test sets under both JIT (Tier 1) and single-process `--compile=min` interpreter mode (Tier 2). |
 | Physical-device verification | Open [`contrib/ios/SmokeApp/`](SmokeApp/README.md) in Xcode and run on an iPhone/iPad | Real W^X enforcement, read-only app bundle, Jetsam `heap_size_hint`, A-series CPU detection, and on-device Accelerate timings. |
 | GitHub Actions CI | Run `.github/workflows/ios.yml` via Actions (**Run workflow** with `run_ios_sim` / `run_ios_build`) or include `[run-ios]` in a commit message / PR title | Full pipeline: `checks`, `macos-checks`, `host-build`, `ios-sim`, `ios-sim-nocodegen` (`IOS_CODEGEN=0`), and `ios-build`. |
@@ -257,7 +257,7 @@ grep -n -iE 'error|\*\*\*' /tmp/ios-deps.log | tail -40
 
 - **CMake configure failures** (LLVM, libunwind, libgit2, libssh2, SuiteSparse):
   inspect `CMakeFiles/CMakeError.log` under `build-ios-<slice>/deps/<dep>/`.
-- **Autoconf configure failures** (GMP, MPFR, curl, libffi): inspect
+- **Autoconf configure failures** (GMP, MPFR, curl): inspect
   `config.log` in the same directory.
 - **Download timeouts** (`Error 28` on a tarball in `deps/srccache/`): re-run
   or place the tarball in `deps/srccache/` and verify with

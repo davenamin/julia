@@ -49,9 +49,9 @@ name: iOS port
 #
 # Coverage, since the stages are not interchangeable.  The simulator defines
 # TARGET_OS_IPHONE, so `_OS_IOS_` is on and the code with no upstream
-# equivalent runs there: the libffi ccall interpreter, the sysctl CPU
-# detection that feeds sysimage target matching, the framework dlopen
-# fallback, Accelerate forwarding.  Only the device build compiles
+# equivalent runs there: the Apple ARM64 ccall/@cfunction interpreter, the
+# sysctl CPU detection that feeds sysimage target matching, the framework
+# dlopen fallback, Accelerate forwarding.  Only the device build compiles
 # jitlayers.cpp's JL_IOS_NO_CODEGEN block, gated `!TARGET_OS_SIMULATOR`.
 # Neither can show anything caused by a device *restriction* rather than by
 # iOS code: the simulator runs under macOS rules, so the JIT works, fork/exec
@@ -93,8 +93,8 @@ jobs:
       # leaving them to the cross-build; it skips that check without these.
       - name: Install the headers the iOS-only compile check needs
         # The full set the iOS-only translation units reach, taken from `cc -M`
-        # over them: llvm-c, then ffi.h, libunwind.h and uv.h via julia_internal.h.
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq llvm-dev libffi-dev libunwind-dev libuv1-dev
+        # over them: llvm-c, then libunwind.h and uv.h via julia_internal.h.
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq llvm-dev libunwind-dev libuv1-dev
       - run: contrib/ios/ci-checks.sh
         env:
           # These runners have the headers, so a file that cannot be compiled
@@ -536,8 +536,9 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
 
       # The payoff: iOS-targeted libjulia, an iOS-targeted sysimage, and every
-      # ccall in the self-test going through libffi in the interpreter, plus
-      # SuiteSparse_jll (no GPL), Zlib/Zstd, LinearAlgebra, and init env checks.
+      # ccall/@cfunction in the self-test going through the Apple ARM64
+      # interpreter, plus SuiteSparse_jll (no GPL), Zlib/Zstd, LinearAlgebra,
+      # and init env checks.
       - name: Run the self-test in the simulator
         run: |
           xcrun simctl spawn "$SIM_UDID" "$PWD/selftest" \
