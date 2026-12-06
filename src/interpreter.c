@@ -446,9 +446,55 @@ static jl_value_t *eval_value(jl_value_t *e, interpreter_state *s)
         return v;
     }
     else if (head == jl_cfunction_sym) {
-        // Unlike `ccall`, this direction needs a code address that C can call,
-        // which cannot be produced without generating code.
-        jl_error("`cfunction` requires the compiler");
+        if (!jl_foreigncall_interpretable())
+            jl_error("`cfunction` requires the compiler");
+        // (output_type, fexpr, rt, at, cc_quotenode), with constant `f`, `rt`,
+        // and `at` already evaluated by `jl_resolve_definition_effects` in method.c.
+        if (nargs != 5)
+            jl_error("cfunction: malformed cfunction expression");
+        jl_value_t *output_type = args[0];
+        jl_value_t *rt = args[2];
+        jl_value_t *at = args[3];
+        jl_value_t *jlcc = jl_is_quotenode(args[4]) ? jl_quotenode_value(args[4]) : args[4];
+        if (!jl_is_symbol(jlcc))
+            jl_error("cfunction: malformed calling convention");
+        if (!jl_is_svec(at))
+            jl_error("cfunction: unresolved argument-type list");
+        jl_value_t *fobj = NULL;
+        jl_value_t *rt_root = NULL;
+        jl_value_t *at_root = NULL;
+        JL_GC_PUSH3(&fobj, &rt_root, &at_root);
+        fobj = eval_value(args[1], s);
+
+        if (s->mi != NULL && jl_is_method(s->mi->def.value) &&
+                s->sparam_vals != NULL && jl_svec_len(s->sparam_vals) > 0) {
+            jl_unionall_t *env = (jl_unionall_t*)s->mi->def.method->sig;
+            if (jl_is_unionall((jl_value_t*)env)) {
+                if (jl_has_typevar_from_unionall(rt, env)) {
+                    rt = jl_instantiate_type_in_env(rt, env, jl_svec_data(s->sparam_vals));
+                    rt_root = rt;
+                }
+                size_t nargt = jl_svec_len(at);
+                jl_svec_t *at2 = NULL;
+                for (size_t i = 0; i < nargt; i++) {
+                    jl_value_t *ty = jl_svecref(at, i);
+                    if (!jl_has_typevar_from_unionall(ty, env))
+                        continue;
+                    if (at2 == NULL) {
+                        at2 = jl_svec_copy((jl_svec_t*)at);
+                        at_root = (jl_value_t*)at2;
+                    }
+                    jl_svecset(at2, i,
+                               jl_instantiate_type_in_env(ty, env, jl_svec_data(s->sparam_vals)));
+                }
+                if (at2 != NULL)
+                    at = (jl_value_t*)at2;
+            }
+        }
+
+        jl_value_t *v = jl_interpret_cfunction(output_type, fobj, rt, (jl_svec_t*)at, (jl_sym_t*)jlcc);
+        JL_GC_POP();
+        return v;
     }
     jl_errorf("unsupported or misplaced expression %s", jl_symbol_name(head));
     abort();

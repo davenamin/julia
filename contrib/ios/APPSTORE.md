@@ -301,35 +301,32 @@ Two consequences worth knowing:
   URL fetched from Julia will simply work.  If that matters, the enforcement
   has to be yours.
 
-## Foreign calls from interpreted code (done by the build)
+## Foreign calls and `@cfunction` from interpreted code (done by the build)
 
 Device builds run everything outside the sysimage in the interpreter.
-Upstream's interpreter cannot make a `ccall` — it requires the compiler —
-so on iOS the call is performed through libffi's `ffi_call`
-(`src/interpreter-ccall.c`), which assembles the arguments and branches to
-the callee without writing any code.  Only
-`ffi_prep_closure_loc` needs executable memory, and that is the direction
-`@cfunction` would need — handing C a pointer back into Julia — so that stays
-unsupported.
-
-libffi is built for **iOS only** (`deps/libffi.mk`) and linked statically into
-`libjulia-internal`, so it adds no framework to the bundle.  It is
-MIT-licensed and does not affect the `USE_GPL_LIBS = 0` default or the export
-compliance answers above — it contains no cryptography.
+Upstream's interpreter cannot perform `ccall` or `@cfunction` — both normally
+require the compiler — so on iOS `src/interpreter-ccall.c` implements a
+self-contained Apple ARM64 (DarwinPCS) foreign-call dispatcher and a 512-slot
+compile-time `@cfunction` trampoline pool directly in `__TEXT,__text`.  Both
+directions require **zero writable-executable memory** and add **no external
+dependencies** (no libffi).
 
 What works, and what does not:
 
 | | |
 |---|---|
-| integers and floats up to 64 bits, pointers, `Cstring` | yes |
+| integers up to 128 bits (`Bool`, `Int8`..`Int128`, `UInt8`..`UInt128`), pointers, `Cstring` | yes — including Apple's odd-register `Int128` rule and `<32`-bit register extension |
+| floats (`Float16`, `Float32`, `Float64`) | yes |
+| NEON short vectors (`NTuple{N, VecElement{T}}` of 8 or 16 bytes) and HFAs/HVAs | yes |
 | boxed Julia values — `Any`, `String`, `Vector{T}`, `Memory{T}`, opaque types | yes, passed as the `jl_value_t*` codegen would pass |
-| `Ref{T}`, as an argument or a return type | yes — substituted the way codegen substitutes it, `Ptr{Cvoid}` in and `Any` out |
-| concrete non-opaque structs and tuples (immutable or mutable) by value, and pointer-free ones returned by value | yes, at any size — registers, stack, or hidden return pointer as the ABI dictates |
-| any number of arguments | yes, spilling to the stack |
-| variadic callees | yes, with C default promotions applied, provided the signature declares them |
-| `Int128` / `UInt128`, `Float16` | **no** — libffi has no type for these |
-| `VecElement` / SIMD vectors | **no** |
-| `@cfunction` | **no**, and cannot be made to work without executable memory |
+| `Ref{T}`, as an argument or a return type | yes — substituted the way codegen substitutes it, `Ptr{Cvoid}` in and `Any` out (and dereferenced/passed through in `@cfunction`) |
+| concrete non-opaque structs and tuples (immutable or mutable), including empty structs, at any size | yes — registers, natural/8-byte stack slots, pass-by-reference, or `x8` indirect return (`sret`) as Apple ARM64 dictates |
+| any number of arguments | yes, spilling to the stack (dynamic heap fallback above 512 B) |
+| variadic callees | yes, with Apple variadic stack slots and C default promotions (`Float16`/`Float32` -> `double`, `<32`-bit ints -> `int32`), provided the signature declares them |
+| `ccall` and `cdecl` calling conventions | yes |
+| `@cfunction(f, rt, at)` (`Ptr{Cvoid}`) and `@cfunction($closure, rt, at)` (`Base.CFunction`) | yes — 512-slot static `__TEXT` trampoline pool (permanent pointers are deduplicated; closure handles are GC-finalized and recycled; foreign OS threads are adopted automatically) |
+| structs with atomic fields, inline `Union` fields, or GC-pointer fields in return structs | **no** — rejected with a descriptive error |
+| `llvmcall` and non-C calling conventions (`stdcall`, `fastcall`, etc.) | **no** |
 
 Each unsupported case raises a message naming the reason, rather than passing
 arguments incorrectly.

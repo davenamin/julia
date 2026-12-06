@@ -83,10 +83,10 @@
 #   is a timeout.  deps/tools/jldownload tries cache.julialang.org first and
 #   the upstream URL second, but the cache only holds what upstream CI itself
 #   fetched: an iOS build compiles from source dependencies that upstream
-#   takes prebuilt, and libffi is not an upstream dependency at all, so for
-#   those both attempts land on the same mirror.  Retrying usually works.  To
-#   seed a tarball by hand, download it to $JULIA_SRC/deps/srccache/ and check
-#   it against the recorded digest with `make -C deps checksum-<name>`.
+#   takes prebuilt, so for those both attempts land on the same mirror.
+#   Retrying usually works.  To seed a tarball by hand, download it to
+#   $JULIA_SRC/deps/srccache/ and check it against the recorded digest with
+#   `make -C deps checksum-<name>`.
 #
 # Limitations:
 #   - The simulator slice is arm64 only (Apple-silicon Macs).  Intel-Mac
