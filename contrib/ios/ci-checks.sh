@@ -517,6 +517,7 @@ else
     LLVM_REF=$(version_var deps/llvm.version LLVM_BRANCH)
     LLVMUNWIND_VER=$(version_var deps/llvmunwind.version LLVMUNWIND_VER)
     LIBGIT2_REF=$(version_var deps/libgit2.version LIBGIT2_SHA1)
+    DOWNLOADS_REF=$(version_var stdlib/Downloads.version DOWNLOADS_SHA1)
     PKG_REF=$(version_var stdlib/Pkg.version PKG_SHA1)
     LA_REF=$(version_var stdlib/LinearAlgebra.version LINEARALGEBRA_SHA1)
 
@@ -526,6 +527,7 @@ else
     PATCHES=(
       "deps/patches/llvm-libunwind-ios-public-dyld-api.patch|llvm/llvm-project|llvmorg-$LLVMUNWIND_VER|2"
       "deps/patches/libgit2-ios-openssl-sectrust.patch|libgit2/libgit2|$LIBGIT2_REF|1"
+      "stdlib/patches/Downloads-ios-precompile-guard.patch|JuliaLang/Downloads.jl|$DOWNLOADS_REF|1"
       "stdlib/patches/Pkg-spawn-free-gzip.patch|JuliaLang/Pkg.jl|$PKG_REF|1"
       "stdlib/patches/LinearAlgebra-ios-accelerate.patch|JuliaLang/LinearAlgebra.jl|$LA_REF|1"
     )
