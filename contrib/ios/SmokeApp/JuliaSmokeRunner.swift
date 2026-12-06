@@ -141,9 +141,9 @@ public enum JuliaSmokeRunner {
         #if !targetEnvironment(simulator)
         let (cfuncRejected, cfuncErr) = evalBool("""
             let m = Module()
-                Core.eval(m, :(f() = @cfunction(identity, Any, (Any,))))
+                fn = Core.eval(m, :(f() = @cfunction(identity, Any, (Any,))))
                 try
-                    Base.invokelatest(m.f)
+                    Base.invokelatest(fn)
                     false
                 catch e
                     occursin("cfunction", sprint(showerror, e))
