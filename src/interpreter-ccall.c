@@ -45,7 +45,9 @@
       Apple variadic convention (all variadic args on the stack aligned to
       `max(8, align)` in 8-byte-multiple slots, with C default promotions
       including `Float16`/`Float32` -> `double` and `<32`-bit ints -> `int32`)
-    - both `ccall` and `cdecl` calling conventions
+    - `ccall`, `cdecl`, and named `llvmcall` intrinsics (`ccall("llvm.*",
+      llvmcall, ...)` for common scalar/vector math, bit-manipulation,
+      overflow, and memory intrinsics, plus `ccall("extern <sym>", llvmcall, ...)`)
     - `@cfunction(f, rt, at)` returning deduplicated permanent `Ptr{Cvoid}`
       slots and `@cfunction($closure, rt, at)` returning GC-finalized
       `Base.CFunction` handles backed by a 512-slot static trampoline pool
@@ -58,9 +60,11 @@
 // see the note above.
 #if defined(_OS_IOS_)
 #  define JL_CCALL_IOS 1
+#  include <math.h>
 #  include <pthread.h>
 #  include <stddef.h>
 #  include <stdint.h>
+#  include <stdio.h>
 #  include <string.h>
 #else
 #  define JL_CCALL_IOS 0
@@ -1523,6 +1527,872 @@ static jl_value_t *abi_invoke_foreigncall(void *fptr, jl_value_t *rt,
     return abi_box_call_return(rt, rt_abi, &frame, rbuf);
 }
 
+// --- Interpreted `ccall("llvm.*", llvmcall, ...)` intrinsic dispatch ---
+
+__extension__ typedef unsigned __int128 abi_u128_t;
+__extension__ typedef __int128          abi_i128_t;
+
+// IEEE-754 binary64 -> binary16 conversion (round-to-nearest-even).
+static uint16_t f64_to_f16_bits(double d) JL_NOTSAFEPOINT
+{
+    uint64_t bits;
+    memcpy(&bits, &d, sizeof(bits));
+    uint16_t sign = (uint16_t)((bits >> 48) & 0x8000u);
+    int64_t exp = (int64_t)((bits >> 52) & 0x7FFu) - 1023;
+    uint64_t frac = bits & 0xFFFFFFFFFFFFFULL;
+
+    if (exp == 1024) {
+        if (frac == 0)
+            return (uint16_t)(sign | 0x7C00u);
+        uint16_t payload = (uint16_t)(frac >> 42);
+        return (uint16_t)(sign | 0x7E00u | (payload ? payload : 1u));
+    }
+    if (exp > 15)
+        return (uint16_t)(sign | 0x7C00u);
+    if (exp >= -14) {
+        uint64_t mant = frac >> 42;
+        uint64_t rem  = frac & ((1ULL << 42) - 1);
+        uint64_t half = 1ULL << 41;
+        if (rem > half || (rem == half && (mant & 1ULL))) {
+            mant++;
+            if (mant == 0x400ULL) {
+                mant = 0;
+                exp++;
+                if (exp > 15)
+                    return (uint16_t)(sign | 0x7C00u);
+            }
+        }
+        return (uint16_t)(sign | ((uint16_t)(exp + 15) << 10) | (uint16_t)mant);
+    }
+    if (exp >= -25) {
+        uint64_t sig = (1ULL << 52) | frac;
+        unsigned shift = (unsigned)(-14 - exp) + 42;
+        uint64_t mant = sig >> shift;
+        uint64_t mask = (1ULL << shift) - 1;
+        uint64_t rem  = sig & mask;
+        uint64_t half = 1ULL << (shift - 1);
+        if (rem > half || (rem == half && (mant & 1ULL)))
+            mant++;
+        return (uint16_t)(sign | (uint16_t)mant);
+    }
+    return sign;
+}
+
+static double abi_powi_f64(double x, int64_t n) JL_NOTSAFEPOINT
+{
+    if (n == 0)
+        return 1.0;
+    int neg = (n < 0);
+    uint64_t exp = neg ? (uint64_t)(-(n + 1)) + 1ULL : (uint64_t)n;
+    double res = 1.0;
+    double base = x;
+    while (exp > 0) {
+        if (exp & 1ULL)
+            res *= base;
+        exp >>= 1;
+        if (exp > 0)
+            base *= base;
+    }
+    return neg ? (1.0 / res) : res;
+}
+
+static float abi_powi_f32(float x, int64_t n) JL_NOTSAFEPOINT
+{
+    if (n == 0)
+        return 1.0f;
+    int neg = (n < 0);
+    uint64_t exp = neg ? (uint64_t)(-(n + 1)) + 1ULL : (uint64_t)n;
+    float res = 1.0f;
+    float base = x;
+    while (exp > 0) {
+        if (exp & 1ULL)
+            res *= base;
+        exp >>= 1;
+        if (exp > 0)
+            base *= base;
+    }
+    return neg ? (1.0f / res) : res;
+}
+
+static double abi_roundeven(double x) JL_NOTSAFEPOINT
+{
+    if (!isfinite(x))
+        return x;
+    double r = round(x);
+    if (fabs(x - r) == 0.5) {
+        double half = r * 0.5;
+        if (half != trunc(half))
+            r = (r > 0.0) ? (r - 1.0) : (r + 1.0);
+    }
+    return copysign(r, x);
+}
+
+static double abi_fp_minimum(double a, double b) JL_NOTSAFEPOINT
+{
+    if (isnan(a)) return a;
+    if (isnan(b)) return b;
+    if (a == 0.0 && b == 0.0)
+        return signbit(a) ? a : b;
+    return a < b ? a : b;
+}
+
+static double abi_fp_maximum(double a, double b) JL_NOTSAFEPOINT
+{
+    if (isnan(a)) return a;
+    if (isnan(b)) return b;
+    if (a == 0.0 && b == 0.0)
+        return signbit(a) ? b : a;
+    return a > b ? a : b;
+}
+
+// Return pointer to the type suffix following `base` ("" if exact name with
+// no suffix, or text after '.' if explicitly suffixed), or NULL on mismatch.
+static const char *llvm_intr_suffix(const char *name, const char *base) JL_NOTSAFEPOINT
+{
+    size_t blen = strlen(base);
+    if (strncmp(name, base, blen) != 0)
+        return NULL;
+    if (name[blen] == '\0')
+        return name + blen;
+    if (name[blen] == '.')
+        return name + blen + 1;
+    return NULL;
+}
+
+// Describe either a scalar primitive or a homogeneous `NTuple{N, VecElement{T}}`
+// vector (for arbitrary lane count N >= 1) used by LLVM intrinsics.
+typedef struct {
+    uint32_t nlanes;
+    uint32_t elem_sz;   // 1, 2, 4, 8, or 16
+    int      is_fp;     // 1 for Float16/Float32/Float64
+} llvm_vec_info_t;
+
+static int llvm_type_suffix_eq(const char *suffix, size_t slen, const llvm_vec_info_t *info) JL_NOTSAFEPOINT
+{
+    char expected[32];
+    int n;
+    if (info->nlanes == 1)
+        n = snprintf(expected, sizeof(expected), "%c%u", info->is_fp ? 'f' : 'i', info->elem_sz * 8);
+    else
+        n = snprintf(expected, sizeof(expected), "v%u%c%u", info->nlanes, info->is_fp ? 'f' : 'i', info->elem_sz * 8);
+    return n > 0 && (size_t)n == slen && memcmp(suffix, expected, slen) == 0;
+}
+
+// Match an LLVM intrinsic whose single overloaded type (if explicitly suffixed)
+// must match `info`.
+static int llvm_intr_match1(const char *name, const char *base, const llvm_vec_info_t *info) JL_NOTSAFEPOINT
+{
+    const char *suf = llvm_intr_suffix(name, base);
+    if (suf == NULL)
+        return 0;
+    if (suf[0] == '\0')
+        return 1;
+    return llvm_type_suffix_eq(suf, strlen(suf), info);
+}
+
+static int llvm_is_bool_vec(jl_value_t *ty, uint32_t nlanes) JL_NOTSAFEPOINT
+{
+    if (nlanes == 1)
+        return ty == (jl_value_t*)jl_bool_type;
+    if (!jl_is_datatype(ty))
+        return 0;
+    jl_datatype_t *dt = (jl_datatype_t*)ty;
+    if (!dt->isconcretetype || dt->name->mutabl || dt->layout == NULL ||
+            jl_is_layout_opaque(dt->layout) || dt->layout->npointers != 0 ||
+            !dt->layout->flags.isbitsegal || dt->layout->flags.haspadding)
+        return 0;
+    if (dt->layout->nfields != nlanes || jl_datatype_size(dt) != nlanes)
+        return 0;
+    jl_value_t *ft0 = jl_field_type(dt, 0);
+    if (!jl_is_datatype(ft0) || ((jl_datatype_t*)ft0)->name != jl_vecelement_typename)
+        return 0;
+    if (jl_field_type((jl_datatype_t*)ft0, 0) != (jl_value_t*)jl_bool_type)
+        return 0;
+    for (size_t i = 1; i < nlanes; i++) {
+        if (jl_field_type(dt, i) != ft0)
+            return 0;
+    }
+    return 1;
+}
+
+static int llvm_classify_elem(jl_value_t *ty, llvm_vec_info_t *out)
+{
+    if (!jl_is_datatype(ty))
+        return 0;
+    jl_datatype_t *dt = (jl_datatype_t*)ty;
+    if (!dt->isconcretetype || dt->layout == NULL || jl_is_layout_opaque(dt->layout))
+        return 0;
+
+    jl_datatype_t *elem = dt;
+    uint32_t nlanes = 1;
+    if (!jl_is_primitivetype(ty)) {
+        if (dt->name->mutabl || dt->layout->npointers != 0 ||
+                !dt->layout->flags.isbitsegal || dt->layout->flags.haspadding)
+            return 0;
+        size_t nf = dt->layout->nfields;
+        if (nf == 0 || nf > 64)
+            return 0;
+        jl_value_t *ft0 = jl_field_type(dt, 0);
+        if (!jl_is_datatype(ft0) || ((jl_datatype_t*)ft0)->name != jl_vecelement_typename)
+            return 0;
+        for (size_t i = 1; i < nf; i++) {
+            if (jl_field_type(dt, i) != ft0)
+                return 0;
+        }
+        jl_value_t *inner = jl_field_type((jl_datatype_t*)ft0, 0);
+        if (!jl_is_primitivetype(inner))
+            return 0;
+        elem = (jl_datatype_t*)inner;
+        nlanes = (uint32_t)nf;
+    }
+
+    uint32_t esz = jl_datatype_size(elem);
+    if (esz != 1 && esz != 2 && esz != 4 && esz != 8 && esz != 16)
+        return 0;
+    if (jl_datatype_size(dt) != (size_t)nlanes * esz)
+        return 0;
+
+    // `Bool` is LLVM `i1` (not `i8`), and pointers / `BFloat16` / custom
+    // `AbstractFloat` subtypes cannot be safely treated as standard IEEE FP
+    // or signless integer lanes.
+    if (elem == jl_bool_type || elem == jl_bfloat16_type ||
+            jl_is_cpointer_type((jl_value_t*)elem))
+        return 0;
+
+    int is_fp = (elem == jl_float16_type || elem == jl_float32_type || elem == jl_float64_type);
+    if (!is_fp &&
+            elem != jl_int8_type && elem != jl_uint8_type &&
+            elem != jl_int16_type && elem != jl_uint16_type &&
+            elem != jl_int32_type && elem != jl_uint32_type &&
+            elem != jl_int64_type && elem != jl_uint64_type) {
+        JL_GC_PUSH1(&elem);
+        int bad_fp = (jl_floatingpoint_type != NULL &&
+                      jl_subtype((jl_value_t*)elem, (jl_value_t*)jl_floatingpoint_type));
+        JL_GC_POP();
+        if (bad_fp)
+            return 0;
+    }
+
+    out->nlanes = nlanes;
+    out->elem_sz = esz;
+    out->is_fp = is_fp;
+    return 1;
+}
+
+static abi_u128_t llvm_read_uint(const char *p, uint32_t sz) JL_NOTSAFEPOINT
+{
+    switch (sz) {
+    case 1: { uint8_t v = 0; memcpy(&v, p, 1); return v; }
+    case 2: { uint16_t v = 0; memcpy(&v, p, 2); return v; }
+    case 4: { uint32_t v = 0; memcpy(&v, p, 4); return v; }
+    case 8: { uint64_t v = 0; memcpy(&v, p, 8); return v; }
+    case 16: { abi_u128_t v = 0; memcpy(&v, p, 16); return v; }
+    default: return 0;
+    }
+}
+
+static abi_i128_t llvm_read_sint(const char *p, uint32_t sz) JL_NOTSAFEPOINT
+{
+    switch (sz) {
+    case 1: { int8_t v = 0; memcpy(&v, p, 1); return v; }
+    case 2: { int16_t v = 0; memcpy(&v, p, 2); return v; }
+    case 4: { int32_t v = 0; memcpy(&v, p, 4); return v; }
+    case 8: { int64_t v = 0; memcpy(&v, p, 8); return v; }
+    case 16: { abi_i128_t v = 0; memcpy(&v, p, 16); return v; }
+    default: return 0;
+    }
+}
+
+static void llvm_write_uint(char *p, uint32_t sz, abi_u128_t v) JL_NOTSAFEPOINT
+{
+    switch (sz) {
+    case 1: { uint8_t x = (uint8_t)v; memcpy(p, &x, 1); break; }
+    case 2: { uint16_t x = (uint16_t)v; memcpy(p, &x, 2); break; }
+    case 4: { uint32_t x = (uint32_t)v; memcpy(p, &x, 4); break; }
+    case 8: { uint64_t x = (uint64_t)v; memcpy(p, &x, 8); break; }
+    case 16: memcpy(p, &v, 16); break;
+    default: break;
+    }
+}
+
+static double llvm_read_fp(const char *p, uint32_t sz) JL_NOTSAFEPOINT
+{
+    if (sz == 2) {
+        uint16_t h = 0;
+        memcpy(&h, p, 2);
+        return f16_bits_to_f64(h);
+    }
+    if (sz == 4) {
+        float f = 0.0f;
+        memcpy(&f, p, 4);
+        return (double)f;
+    }
+    double d = 0.0;
+    memcpy(&d, p, 8);
+    return d;
+}
+
+static void llvm_write_fp(char *p, uint32_t sz, double d) JL_NOTSAFEPOINT
+{
+    if (sz == 2) {
+        uint16_t h = f64_to_f16_bits(d);
+        memcpy(p, &h, 2);
+    }
+    else if (sz == 4) {
+        float f = (float)d;
+        memcpy(p, &f, 4);
+    }
+    else {
+        memcpy(p, &d, 8);
+    }
+}
+
+static abi_u128_t llvm_mask_bits(uint32_t bits) JL_NOTSAFEPOINT
+{
+    return (bits >= 128) ? ~(abi_u128_t)0 : (((abi_u128_t)1 << bits) - 1);
+}
+
+static abi_u128_t llvm_bswap_u128(abi_u128_t x, uint32_t sz) JL_NOTSAFEPOINT
+{
+    uint8_t in[16], out[16];
+    memcpy(in, &x, 16);
+    memset(out, 0, 16);
+    for (uint32_t i = 0; i < sz; i++)
+        out[i] = in[sz - 1 - i];
+    abi_u128_t r = 0;
+    memcpy(&r, out, 16);
+    return r;
+}
+
+static abi_u128_t llvm_bitreverse_u128(abi_u128_t x, uint32_t bits) JL_NOTSAFEPOINT
+{
+    abi_u128_t r = 0;
+    for (uint32_t i = 0; i < bits; i++) {
+        if ((x >> i) & 1)
+            r |= ((abi_u128_t)1 << (bits - 1 - i));
+    }
+    return r;
+}
+
+static uint32_t llvm_ctpop_u128(abi_u128_t x) JL_NOTSAFEPOINT
+{
+    uint64_t lo = (uint64_t)x;
+    uint64_t hi = (uint64_t)(x >> 64);
+    return (uint32_t)(__builtin_popcountll(lo) + __builtin_popcountll(hi));
+}
+
+static uint32_t llvm_ctlz_u128(abi_u128_t x, uint32_t bits) JL_NOTSAFEPOINT
+{
+    if (x == 0)
+        return bits;
+    uint64_t hi = (uint64_t)(x >> 64);
+    uint64_t lo = (uint64_t)x;
+    uint32_t lz128 = hi ? (uint32_t)__builtin_clzll(hi) : (64u + (uint32_t)__builtin_clzll(lo));
+    return lz128 - (128u - bits);
+}
+
+static uint32_t llvm_cttz_u128(abi_u128_t x, uint32_t bits) JL_NOTSAFEPOINT
+{
+    if (x == 0)
+        return bits;
+    uint64_t lo = (uint64_t)x;
+    uint64_t hi = (uint64_t)(x >> 64);
+    return lo ? (uint32_t)__builtin_ctzll(lo) : (64u + (uint32_t)__builtin_ctzll(hi));
+}
+
+static jl_value_t *abi_interpret_llvmcall(jl_value_t *callee, jl_value_t *lib,
+                                          jl_value_t *rt, jl_svec_t *at, size_t nreq,
+                                          int gc_safe, jl_value_t **argv, size_t nargs)
+{
+    if (lib != NULL)
+        jl_error("llvmcall doesn't support dynamic libraries");
+    if (nreq != 0)
+        ccall_unsupported("variadic llvmcall");
+
+    const char *name = NULL;
+    if (jl_is_string(callee))
+        name = jl_string_data(callee);
+    else if (jl_is_symbol(callee))
+        name = jl_symbol_name((jl_sym_t*)callee);
+    else
+        jl_error("llvmcall doesn't support dynamic names");
+
+    // `ccall("extern <sym>", llvmcall, ...)` calls a C symbol directly
+    // (rejecting `extern llvm.*`, matching `src/ccall.cpp`).
+    if (strncmp(name, "extern ", 7) == 0) {
+        const char *sym_name = name + 7;
+        if (sym_name[0] == '\0' || strncmp(sym_name, "llvm.", 5) == 0)
+            jl_error("llvmcall only supports intrinsic calls");
+        jl_sym_t *sym = jl_symbol(sym_name);
+        return jl_interpret_foreigncall((jl_value_t*)sym, NULL, rt, at, 0,
+                                        jl_symbol("ccall"), gc_safe, argv, nargs);
+    }
+
+    // Type-check every argument against `at` first.
+    for (size_t i = 0; i < nargs; i++) {
+        jl_value_t *ty = jl_svecref(at, i);
+        jl_value_t *v = argv[i];
+        if (jl_is_abstract_ref_type(ty)) {
+            if (!jl_is_cpointer(v))
+                jl_error("ccall: argument to Ref{T} is not a pointer");
+        }
+        else if (ty == (jl_value_t*)jl_voidpointer_type) {
+            if (!jl_is_cpointer(v))
+                jl_type_error("ccall argument", ty, v);
+        }
+        else if (!jl_isa(v, ty)) {
+            jl_type_error("ccall argument", jl_svecref(at, i), argv[i]);
+        }
+    }
+
+    if (strncmp(name, "llvm.", 5) != 0) {
+        jl_errorf("ccall: llvmcall target '%s' is not supported by the interpreter; "
+                  "this method must be compiled into the system image to call it", name);
+    }
+
+    // No-op / optimizer hint intrinsics.
+    if (strcmp(name, "llvm.assume") == 0 &&
+            rt == (jl_value_t*)jl_nothing_type && nargs == 1 &&
+            jl_svecref(at, 0) == (jl_value_t*)jl_bool_type) {
+        return jl_nothing;
+    }
+    if (rt == (jl_value_t*)jl_nothing_type &&
+            (llvm_intr_suffix(name, "llvm.prefetch") != NULL ||
+             llvm_intr_suffix(name, "llvm.lifetime.start") != NULL ||
+             llvm_intr_suffix(name, "llvm.lifetime.end") != NULL ||
+             llvm_intr_suffix(name, "llvm.invariant.end") != NULL)) {
+        return jl_nothing;
+    }
+    if (llvm_intr_suffix(name, "llvm.invariant.start") != NULL &&
+            rt == (jl_value_t*)jl_voidpointer_type) {
+        return jl_box_voidpointer(NULL);
+    }
+    if (llvm_intr_suffix(name, "llvm.expect") != NULL &&
+            nargs == 2 && jl_svecref(at, 0) == rt && jl_svecref(at, 1) == rt) {
+        const char *suf = llvm_intr_suffix(name, "llvm.expect");
+        if (rt == (jl_value_t*)jl_bool_type) {
+            if (suf[0] == '\0' || strcmp(suf, "i1") == 0)
+                return argv[0];
+        }
+        else {
+            llvm_vec_info_t vi;
+            if (llvm_classify_elem(rt, &vi) && vi.nlanes == 1 && !vi.is_fp &&
+                    llvm_intr_match1(name, "llvm.expect", &vi))
+                return argv[0];
+        }
+    }
+
+    // Memory intrinsics: memcpy / memmove / memset.
+    if ((llvm_intr_suffix(name, "llvm.memcpy") != NULL ||
+         llvm_intr_suffix(name, "llvm.memmove") != NULL) &&
+            rt == (jl_value_t*)jl_nothing_type && nargs == 4 &&
+            jl_is_cpointer(argv[0]) && jl_is_cpointer(argv[1]) &&
+            jl_svecref(at, 3) == (jl_value_t*)jl_bool_type) {
+        llvm_vec_info_t len_info;
+        if (llvm_classify_elem(jl_svecref(at, 2), &len_info) &&
+                len_info.nlanes == 1 && !len_info.is_fp && len_info.elem_sz <= 8) {
+            const char *suf = llvm_intr_suffix(name, "llvm.memcpy");
+            int is_cpy = (suf != NULL);
+            if (!is_cpy)
+                suf = llvm_intr_suffix(name, "llvm.memmove");
+            const char *last_dot = (suf != NULL && suf[0] != '\0') ? strrchr(suf, '.') : NULL;
+            const char *len_suf = last_dot ? (last_dot + 1) : suf;
+            if (suf != NULL && (suf[0] == '\0' ||
+                    llvm_type_suffix_eq(len_suf, strlen(len_suf), &len_info))) {
+                void *dst = jl_unbox_voidpointer(argv[0]);
+                const void *src = jl_unbox_voidpointer(argv[1]);
+                size_t len = (size_t)llvm_read_uint((const char*)jl_data_ptr(argv[2]), len_info.elem_sz);
+                if (len > 0) {
+                    if (dst == NULL || src == NULL)
+                        jl_error("ccall: null pointer passed to llvm memory intrinsic");
+                    if (is_cpy)
+                        memcpy(dst, src, len);
+                    else
+                        memmove(dst, src, len);
+                }
+                return jl_nothing;
+            }
+        }
+    }
+    if (llvm_intr_suffix(name, "llvm.memset") != NULL &&
+            rt == (jl_value_t*)jl_nothing_type && nargs == 4 &&
+            jl_is_cpointer(argv[0]) &&
+            jl_svecref(at, 3) == (jl_value_t*)jl_bool_type) {
+        llvm_vec_info_t val_info, len_info;
+        if (llvm_classify_elem(jl_svecref(at, 1), &val_info) &&
+                val_info.nlanes == 1 && !val_info.is_fp && val_info.elem_sz == 1 &&
+                llvm_classify_elem(jl_svecref(at, 2), &len_info) &&
+                len_info.nlanes == 1 && !len_info.is_fp && len_info.elem_sz <= 8) {
+            const char *suf = llvm_intr_suffix(name, "llvm.memset");
+            const char *last_dot = (suf[0] != '\0') ? strrchr(suf, '.') : NULL;
+            const char *len_suf = last_dot ? (last_dot + 1) : suf;
+            if (suf[0] == '\0' || llvm_type_suffix_eq(len_suf, strlen(len_suf), &len_info)) {
+                void *dst = jl_unbox_voidpointer(argv[0]);
+                uint8_t val = (uint8_t)llvm_read_uint((const char*)jl_data_ptr(argv[1]), 1);
+                size_t len = (size_t)llvm_read_uint((const char*)jl_data_ptr(argv[2]), len_info.elem_sz);
+                if (len > 0) {
+                    if (dst == NULL)
+                        jl_error("ccall: null pointer passed to llvm memory intrinsic");
+                    memset(dst, val, len);
+                }
+                return jl_nothing;
+            }
+        }
+    }
+
+    // Overflow intrinsics returning a 2-field immutable struct such as
+    // `Tuple{T, Bool}` or `Pair{NTuple{N, VecElement{T}}, NTuple{N, VecElement{Bool}}}`.
+    if ((llvm_intr_suffix(name, "llvm.sadd.with.overflow") != NULL ||
+         llvm_intr_suffix(name, "llvm.uadd.with.overflow") != NULL ||
+         llvm_intr_suffix(name, "llvm.ssub.with.overflow") != NULL ||
+         llvm_intr_suffix(name, "llvm.usub.with.overflow") != NULL ||
+         llvm_intr_suffix(name, "llvm.smul.with.overflow") != NULL ||
+         llvm_intr_suffix(name, "llvm.umul.with.overflow") != NULL) &&
+            nargs == 2 && jl_is_datatype(rt)) {
+        jl_datatype_t *rdt = (jl_datatype_t*)rt;
+        if (rdt->isconcretetype && !rdt->name->mutabl && rdt->layout != NULL &&
+                !jl_is_layout_opaque(rdt->layout) && rdt->layout->npointers == 0 &&
+                jl_datatype_nfields(rdt) == 2) {
+            jl_value_t *ft0 = jl_field_type(rdt, 0);
+            llvm_vec_info_t vi;
+            if (ft0 == jl_svecref(at, 0) && ft0 == jl_svecref(at, 1) &&
+                    llvm_classify_elem(ft0, &vi) && !vi.is_fp &&
+                    llvm_is_bool_vec(jl_field_type(rdt, 1), vi.nlanes)) {
+                int op = -1;
+                if      (llvm_intr_match1(name, "llvm.uadd.with.overflow", &vi)) op = 0;
+                else if (llvm_intr_match1(name, "llvm.usub.with.overflow", &vi)) op = 1;
+                else if (llvm_intr_match1(name, "llvm.sadd.with.overflow", &vi)) op = 2;
+                else if (llvm_intr_match1(name, "llvm.ssub.with.overflow", &vi)) op = 3;
+                else if (llvm_intr_match1(name, "llvm.umul.with.overflow", &vi)) op = 4;
+                else if (llvm_intr_match1(name, "llvm.smul.with.overflow", &vi)) op = 5;
+
+                size_t off0 = jl_field_offset(rdt, 0);
+                size_t off1 = jl_field_offset(rdt, 1);
+                size_t val_bytes = (size_t)vi.nlanes * vi.elem_sz;
+                char out[1280];
+                if (op >= 0 && jl_datatype_size(rdt) <= sizeof(out) &&
+                        off0 + val_bytes <= sizeof(out) && off1 + vi.nlanes <= sizeof(out)) {
+                    memset(out, 0, jl_datatype_size(rdt));
+                    uint32_t bits = vi.elem_sz * 8;
+                    abi_u128_t mask = llvm_mask_bits(bits);
+                    abi_u128_t signbit_m = (abi_u128_t)1 << (bits - 1);
+                    const char *a0 = (const char*)jl_data_ptr(argv[0]);
+                    const char *a1 = (const char*)jl_data_ptr(argv[1]);
+                    for (uint32_t lane = 0; lane < vi.nlanes; lane++) {
+                        size_t loff = (size_t)lane * vi.elem_sz;
+                        abi_u128_t ua = llvm_read_uint(a0 + loff, vi.elem_sz);
+                        abi_u128_t ub = llvm_read_uint(a1 + loff, vi.elem_sz);
+                        abi_i128_t sa = llvm_read_sint(a0 + loff, vi.elem_sz);
+                        abi_i128_t sb = llvm_read_sint(a1 + loff, vi.elem_sz);
+                        abi_u128_t res = 0;
+                        int ovf = 0;
+                        switch (op) {
+                        case 0: // uadd
+                            res = (ua + ub) & mask;
+                            ovf = (res < ua);
+                            break;
+                        case 1: // usub
+                            res = (ua - ub) & mask;
+                            ovf = (ua < ub);
+                            break;
+                        case 2: // sadd
+                            res = (ua + ub) & mask;
+                            ovf = (((ua ^ res) & (ub ^ res) & signbit_m) != 0);
+                            break;
+                        case 3: // ssub
+                            res = (ua - ub) & mask;
+                            ovf = (((ua ^ ub) & (ua ^ res) & signbit_m) != 0);
+                            break;
+                        case 4: // umul
+                            res = (ua * ub) & mask;
+                            if (bits < 128) {
+                                ovf = ((ua * ub) > mask);
+                            }
+                            else {
+                                uint64_t alo = (uint64_t)ua, ahi = (uint64_t)(ua >> 64);
+                                uint64_t blo = (uint64_t)ub, bhi = (uint64_t)(ub >> 64);
+                                abi_u128_t p0 = (abi_u128_t)alo * blo;
+                                abi_u128_t p1 = (abi_u128_t)alo * bhi;
+                                abi_u128_t p2 = (abi_u128_t)ahi * blo;
+                                abi_u128_t hi = (p0 >> 64) + (uint64_t)p1 + (uint64_t)p2;
+                                ovf = ((ahi != 0 && bhi != 0) || (p1 >> 64) != 0 ||
+                                       (p2 >> 64) != 0 || (hi >> 64) != 0);
+                            }
+                            break;
+                        default: // smul
+                            res = (ua * ub) & mask;
+                            if (bits < 128) {
+                                abi_i128_t prod = sa * sb;
+                                abi_i128_t lo = -((abi_i128_t)1 << (bits - 1));
+                                abi_i128_t hi = ((abi_i128_t)1 << (bits - 1)) - 1;
+                                ovf = (prod < lo || prod > hi);
+                            }
+                            else {
+                                int neg = (sa < 0) ^ (sb < 0);
+                                abi_u128_t ma = (sa < 0) ? (~ua + 1) : ua;
+                                abi_u128_t mb = (sb < 0) ? (~ub + 1) : ub;
+                                uint64_t alo = (uint64_t)ma, ahi = (uint64_t)(ma >> 64);
+                                uint64_t blo = (uint64_t)mb, bhi = (uint64_t)(mb >> 64);
+                                abi_u128_t p0 = (abi_u128_t)alo * blo;
+                                abi_u128_t p1 = (abi_u128_t)alo * bhi;
+                                abi_u128_t p2 = (abi_u128_t)ahi * blo;
+                                abi_u128_t hi = (p0 >> 64) + (uint64_t)p1 + (uint64_t)p2;
+                                int uovf = ((ahi != 0 && bhi != 0) || (p1 >> 64) != 0 ||
+                                            (p2 >> 64) != 0 || (hi >> 64) != 0);
+                                abi_u128_t uprod = ma * mb;
+                                abi_u128_t max_mag = neg ? ((abi_u128_t)1 << 127)
+                                                         : (((abi_u128_t)1 << 127) - 1);
+                                ovf = uovf || (uprod > max_mag);
+                            }
+                            break;
+                        }
+                        llvm_write_uint(out + off0 + loff, vi.elem_sz, res);
+                        out[off1 + lane] = (char)(ovf ? 1 : 0);
+                    }
+                    return jl_new_bits(rt, out);
+                }
+            }
+        }
+    }
+
+    // Scalar & vector FP and integer elementwise intrinsics returning `rt`.
+    llvm_vec_info_t rinfo;
+    if (!llvm_classify_elem(rt, &rinfo)) {
+        jl_errorf("ccall: llvmcall intrinsic '%s' is not supported by the interpreter; "
+                  "this method must be compiled into the system image to call it", name);
+    }
+
+    size_t out_bytes = (size_t)rinfo.nlanes * rinfo.elem_sz;
+    if (out_bytes > 1024) {
+        jl_errorf("ccall: llvmcall intrinsic '%s' vector width exceeds interpreter limit", name);
+    }
+    char outbuf[1024];
+    memset(outbuf, 0, out_bytes);
+
+    if (rinfo.is_fp) {
+        // `llvm.powi`: (F, Int32/Int64) -> F
+        const char *powi_suf = llvm_intr_suffix(name, "llvm.powi");
+        if (powi_suf != NULL && nargs == 2 && jl_svecref(at, 0) == rt) {
+            llvm_vec_info_t einfo;
+            if (llvm_classify_elem(jl_svecref(at, 1), &einfo) && einfo.nlanes == 1 && !einfo.is_fp && einfo.elem_sz <= 8) {
+                int suf_ok = 0;
+                if (powi_suf[0] == '\0') {
+                    suf_ok = 1;
+                }
+                else {
+                    const char *dot = strchr(powi_suf, '.');
+                    if (dot == NULL)
+                        suf_ok = llvm_type_suffix_eq(powi_suf, strlen(powi_suf), &rinfo);
+                    else
+                        suf_ok = llvm_type_suffix_eq(powi_suf, (size_t)(dot - powi_suf), &rinfo) &&
+                                 llvm_type_suffix_eq(dot + 1, strlen(dot + 1), &einfo);
+                }
+                if (suf_ok) {
+                    int64_t exp = (int64_t)llvm_read_sint((const char*)jl_data_ptr(argv[1]), einfo.elem_sz);
+                    const char *a0 = (const char*)jl_data_ptr(argv[0]);
+                    for (uint32_t lane = 0; lane < rinfo.nlanes; lane++) {
+                        size_t off = (size_t)lane * rinfo.elem_sz;
+                        if (rinfo.elem_sz == 4) {
+                            float fv = 0.0f;
+                            memcpy(&fv, a0 + off, 4);
+                            float rv = abi_powi_f32(fv, exp);
+                            memcpy(outbuf + off, &rv, 4);
+                        }
+                        else {
+                            double dv = llvm_read_fp(a0 + off, rinfo.elem_sz);
+                            llvm_write_fp(outbuf + off, rinfo.elem_sz, abi_powi_f64(dv, exp));
+                        }
+                    }
+                    return jl_new_bits(rt, outbuf);
+                }
+            }
+        }
+        // Unary FP intrinsics: (F) -> F
+        if (nargs == 1 && jl_svecref(at, 0) == rt) {
+            int matched = 1;
+            const char *a0 = (const char*)jl_data_ptr(argv[0]);
+            for (uint32_t lane = 0; lane < rinfo.nlanes; lane++) {
+                size_t off = (size_t)lane * rinfo.elem_sz;
+                double x = llvm_read_fp(a0 + off, rinfo.elem_sz);
+                double y = 0.0;
+                if      (llvm_intr_match1(name, "llvm.sqrt", &rinfo))      y = (rinfo.elem_sz == 4) ? (double)sqrtf((float)x) : sqrt(x);
+                else if (llvm_intr_match1(name, "llvm.fabs", &rinfo))      y = fabs(x);
+                else if (llvm_intr_match1(name, "llvm.floor", &rinfo))     y = floor(x);
+                else if (llvm_intr_match1(name, "llvm.ceil", &rinfo))      y = ceil(x);
+                else if (llvm_intr_match1(name, "llvm.trunc", &rinfo))     y = trunc(x);
+                else if (llvm_intr_match1(name, "llvm.rint", &rinfo))      y = rint(x);
+                else if (llvm_intr_match1(name, "llvm.nearbyint", &rinfo)) y = nearbyint(x);
+                else if (llvm_intr_match1(name, "llvm.round", &rinfo))     y = round(x);
+                else if (llvm_intr_match1(name, "llvm.roundeven", &rinfo)) y = abi_roundeven(x);
+                else if (llvm_intr_match1(name, "llvm.sin", &rinfo))       y = (rinfo.elem_sz == 4) ? (double)sinf((float)x) : sin(x);
+                else if (llvm_intr_match1(name, "llvm.cos", &rinfo))       y = (rinfo.elem_sz == 4) ? (double)cosf((float)x) : cos(x);
+                else if (llvm_intr_match1(name, "llvm.exp", &rinfo))       y = (rinfo.elem_sz == 4) ? (double)expf((float)x) : exp(x);
+                else if (llvm_intr_match1(name, "llvm.exp2", &rinfo))      y = (rinfo.elem_sz == 4) ? (double)exp2f((float)x) : exp2(x);
+                else if (llvm_intr_match1(name, "llvm.log", &rinfo))       y = (rinfo.elem_sz == 4) ? (double)logf((float)x) : log(x);
+                else if (llvm_intr_match1(name, "llvm.log10", &rinfo))     y = (rinfo.elem_sz == 4) ? (double)log10f((float)x) : log10(x);
+                else if (llvm_intr_match1(name, "llvm.log2", &rinfo))      y = (rinfo.elem_sz == 4) ? (double)log2f((float)x) : log2(x);
+                else { matched = 0; break; }
+                llvm_write_fp(outbuf + off, rinfo.elem_sz, y);
+            }
+            if (matched)
+                return jl_new_bits(rt, outbuf);
+        }
+        // Binary FP intrinsics: (F, F) -> F
+        if (nargs == 2 && jl_svecref(at, 0) == rt && jl_svecref(at, 1) == rt) {
+            int matched = 1;
+            const char *a0 = (const char*)jl_data_ptr(argv[0]);
+            const char *a1 = (const char*)jl_data_ptr(argv[1]);
+            for (uint32_t lane = 0; lane < rinfo.nlanes; lane++) {
+                size_t off = (size_t)lane * rinfo.elem_sz;
+                double x = llvm_read_fp(a0 + off, rinfo.elem_sz);
+                double y = llvm_read_fp(a1 + off, rinfo.elem_sz);
+                double z = 0.0;
+                if      (llvm_intr_match1(name, "llvm.copysign", &rinfo)) z = copysign(x, y);
+                else if (llvm_intr_match1(name, "llvm.minnum", &rinfo))   z = fmin(x, y);
+                else if (llvm_intr_match1(name, "llvm.maxnum", &rinfo))   z = fmax(x, y);
+                else if (llvm_intr_match1(name, "llvm.minimum", &rinfo))  z = abi_fp_minimum(x, y);
+                else if (llvm_intr_match1(name, "llvm.maximum", &rinfo))  z = abi_fp_maximum(x, y);
+                else if (llvm_intr_match1(name, "llvm.pow", &rinfo))      z = (rinfo.elem_sz == 4) ? (double)powf((float)x, (float)y) : pow(x, y);
+                else { matched = 0; break; }
+                llvm_write_fp(outbuf + off, rinfo.elem_sz, z);
+            }
+            if (matched)
+                return jl_new_bits(rt, outbuf);
+        }
+        // Ternary FP intrinsics: fma / fmuladd
+        if ((llvm_intr_match1(name, "llvm.fma", &rinfo) ||
+             llvm_intr_match1(name, "llvm.fmuladd", &rinfo)) &&
+                nargs == 3 && jl_svecref(at, 0) == rt && jl_svecref(at, 1) == rt && jl_svecref(at, 2) == rt) {
+            const char *a0 = (const char*)jl_data_ptr(argv[0]);
+            const char *a1 = (const char*)jl_data_ptr(argv[1]);
+            const char *a2 = (const char*)jl_data_ptr(argv[2]);
+            for (uint32_t lane = 0; lane < rinfo.nlanes; lane++) {
+                size_t off = (size_t)lane * rinfo.elem_sz;
+                double x = llvm_read_fp(a0 + off, rinfo.elem_sz);
+                double y = llvm_read_fp(a1 + off, rinfo.elem_sz);
+                double z = llvm_read_fp(a2 + off, rinfo.elem_sz);
+                double r = (rinfo.elem_sz == 4) ? (double)fmaf((float)x, (float)y, (float)z) : fma(x, y, z);
+                llvm_write_fp(outbuf + off, rinfo.elem_sz, r);
+            }
+            return jl_new_bits(rt, outbuf);
+        }
+    }
+    else {
+        uint32_t bits = rinfo.elem_sz * 8;
+        abi_u128_t mask = llvm_mask_bits(bits);
+
+        // Funnel shifts: `llvm.fshl` / `llvm.fshr` (3 args: a, b, shift)
+        if ((llvm_intr_match1(name, "llvm.fshl", &rinfo) ||
+             llvm_intr_match1(name, "llvm.fshr", &rinfo)) &&
+                nargs == 3 && jl_svecref(at, 0) == rt && jl_svecref(at, 1) == rt && jl_svecref(at, 2) == rt) {
+            int is_left = llvm_intr_match1(name, "llvm.fshl", &rinfo);
+            const char *a0 = (const char*)jl_data_ptr(argv[0]);
+            const char *a1 = (const char*)jl_data_ptr(argv[1]);
+            const char *a2 = (const char*)jl_data_ptr(argv[2]);
+            for (uint32_t lane = 0; lane < rinfo.nlanes; lane++) {
+                size_t off = (size_t)lane * rinfo.elem_sz;
+                abi_u128_t hi = llvm_read_uint(a0 + off, rinfo.elem_sz);
+                abi_u128_t lo = llvm_read_uint(a1 + off, rinfo.elem_sz);
+                uint32_t sh = (uint32_t)(llvm_read_uint(a2 + off, rinfo.elem_sz) % bits);
+                abi_u128_t res;
+                if (sh == 0)
+                    res = is_left ? hi : lo;
+                else if (is_left)
+                    res = ((hi << sh) | (lo >> (bits - sh))) & mask;
+                else
+                    res = ((hi << (bits - sh)) | (lo >> sh)) & mask;
+                llvm_write_uint(outbuf + off, rinfo.elem_sz, res);
+            }
+            return jl_new_bits(rt, outbuf);
+        }
+
+        // Unary integer intrinsics: bswap, bitreverse, ctpop
+        if (nargs == 1 && jl_svecref(at, 0) == rt) {
+            int matched = 1;
+            const char *a0 = (const char*)jl_data_ptr(argv[0]);
+            for (uint32_t lane = 0; lane < rinfo.nlanes; lane++) {
+                size_t off = (size_t)lane * rinfo.elem_sz;
+                abi_u128_t x = llvm_read_uint(a0 + off, rinfo.elem_sz);
+                abi_u128_t res = 0;
+                if      (llvm_intr_match1(name, "llvm.bswap", &rinfo) && rinfo.elem_sz >= 2) res = llvm_bswap_u128(x, rinfo.elem_sz);
+                else if (llvm_intr_match1(name, "llvm.bitreverse", &rinfo))                  res = llvm_bitreverse_u128(x, bits);
+                else if (llvm_intr_match1(name, "llvm.ctpop", &rinfo))                       res = llvm_ctpop_u128(x);
+                else { matched = 0; break; }
+                llvm_write_uint(outbuf + off, rinfo.elem_sz, res);
+            }
+            if (matched)
+                return jl_new_bits(rt, outbuf);
+        }
+
+        // (T, Bool) integer intrinsics: ctlz, cttz, abs
+        if (nargs == 2 && jl_svecref(at, 0) == rt && jl_svecref(at, 1) == (jl_value_t*)jl_bool_type) {
+            int matched = 1;
+            const char *a0 = (const char*)jl_data_ptr(argv[0]);
+            for (uint32_t lane = 0; lane < rinfo.nlanes; lane++) {
+                size_t off = (size_t)lane * rinfo.elem_sz;
+                abi_u128_t x = llvm_read_uint(a0 + off, rinfo.elem_sz);
+                abi_u128_t res = 0;
+                if      (llvm_intr_match1(name, "llvm.ctlz", &rinfo)) res = llvm_ctlz_u128(x, bits);
+                else if (llvm_intr_match1(name, "llvm.cttz", &rinfo)) res = llvm_cttz_u128(x, bits);
+                else if (llvm_intr_match1(name, "llvm.abs", &rinfo)) {
+                    abi_i128_t sx = llvm_read_sint(a0 + off, rinfo.elem_sz);
+                    res = (sx < 0) ? ((~x + 1) & mask) : x;
+                }
+                else { matched = 0; break; }
+                llvm_write_uint(outbuf + off, rinfo.elem_sz, res);
+            }
+            if (matched)
+                return jl_new_bits(rt, outbuf);
+        }
+
+        // Binary integer intrinsics: smin, smax, umin, umax, saturating add/sub
+        if (nargs == 2 && jl_svecref(at, 0) == rt && jl_svecref(at, 1) == rt) {
+            int matched = 1;
+            const char *a0 = (const char*)jl_data_ptr(argv[0]);
+            const char *a1 = (const char*)jl_data_ptr(argv[1]);
+            abi_u128_t signbit_m = (abi_u128_t)1 << (bits - 1);
+            abi_u128_t smin_u = signbit_m;
+            abi_u128_t smax_u = signbit_m - 1;
+            for (uint32_t lane = 0; lane < rinfo.nlanes; lane++) {
+                size_t off = (size_t)lane * rinfo.elem_sz;
+                abi_u128_t ua = llvm_read_uint(a0 + off, rinfo.elem_sz);
+                abi_u128_t ub = llvm_read_uint(a1 + off, rinfo.elem_sz);
+                abi_i128_t sa = llvm_read_sint(a0 + off, rinfo.elem_sz);
+                abi_i128_t sb = llvm_read_sint(a1 + off, rinfo.elem_sz);
+                abi_u128_t res = 0;
+                if      (llvm_intr_match1(name, "llvm.smin", &rinfo)) res = (sa < sb) ? ua : ub;
+                else if (llvm_intr_match1(name, "llvm.smax", &rinfo)) res = (sa > sb) ? ua : ub;
+                else if (llvm_intr_match1(name, "llvm.umin", &rinfo)) res = (ua < ub) ? ua : ub;
+                else if (llvm_intr_match1(name, "llvm.umax", &rinfo)) res = (ua > ub) ? ua : ub;
+                else if (llvm_intr_match1(name, "llvm.uadd.sat", &rinfo)) {
+                    res = (ua + ub) & mask;
+                    if (res < ua) res = mask;
+                }
+                else if (llvm_intr_match1(name, "llvm.usub.sat", &rinfo)) {
+                    res = (ua < ub) ? 0 : ((ua - ub) & mask);
+                }
+                else if (llvm_intr_match1(name, "llvm.sadd.sat", &rinfo)) {
+                    res = (ua + ub) & mask;
+                    if (((ua ^ res) & (ub ^ res) & signbit_m) != 0)
+                        res = (sa < 0) ? smin_u : smax_u;
+                }
+                else if (llvm_intr_match1(name, "llvm.ssub.sat", &rinfo)) {
+                    res = (ua - ub) & mask;
+                    if (((ua ^ ub) & (ua ^ res) & signbit_m) != 0)
+                        res = (sa < 0) ? smin_u : smax_u;
+                }
+                else { matched = 0; break; }
+                llvm_write_uint(outbuf + off, rinfo.elem_sz, res);
+            }
+            if (matched)
+                return jl_new_bits(rt, outbuf);
+        }
+    }
+
+    jl_errorf("ccall: llvmcall intrinsic '%s' is not supported by the interpreter; "
+              "this method must be compiled into the system image to call it", name);
+}
+
 #endif // JL_CCALL_IOS
 
 jl_value_t *jl_interpret_foreigncall(jl_value_t *callee, jl_value_t *lib,
@@ -1535,14 +2405,17 @@ jl_value_t *jl_interpret_foreigncall(jl_value_t *callee, jl_value_t *lib,
     (void)nreq; (void)cc; (void)gc_safe; (void)argv; (void)nargs;
     ccall_unsupported("this build");
 #else
-    if (cc != jl_symbol("ccall") && cc != jl_symbol("cdecl"))
-        ccall_unsupported("a non-C calling convention");
     if (!jl_is_svec((jl_value_t*)at))
         ccall_unsupported("an unresolved argument-type list");
     if (nargs != jl_svec_len(at))
         ccall_unsupported("an argument count that disagrees with the type list");
     if (nreq > nargs)
         ccall_unsupported("more fixed arguments than total arguments");
+
+    if (cc == jl_symbol("llvmcall"))
+        return abi_interpret_llvmcall(callee, lib, rt, at, nreq, gc_safe, argv, nargs);
+    if (cc != jl_symbol("ccall") && cc != jl_symbol("cdecl"))
+        ccall_unsupported("a non-C calling convention");
 
     rt = ccall_deref_return(rt);
     jl_arm64_type_t rt_abi = abi_classify_type(rt, 1, "ccall");

@@ -324,9 +324,10 @@ What works, and what does not:
 | any number of arguments | yes, spilling to the stack (dynamic heap fallback above 512 B) |
 | variadic callees | yes, with Apple variadic stack slots and C default promotions (`Float16`/`Float32` -> `double`, `<32`-bit ints -> `int32`), provided the signature declares them |
 | `ccall` and `cdecl` calling conventions | yes |
+| named `ccall("llvm.*", llvmcall, ...)` and `ccall("extern <sym>", llvmcall, ...)` | yes — common scalar and `VecElement` vector FP/math (`powi`, `fma`, `sqrt`, `floor`/`ceil`/`trunc`/`roundeven`, `minnum`/`maxnum`/`minimum`/`maximum`, trig/exp/log), integer/bit (`fshl`/`fshr`, `bswap`, `bitreverse`, `ctpop`, `ctlz`, `cttz`, `abs`, `smin`/`smax`/`umin`/`umax`, saturating and `*.with.overflow` ops up to 128-bit), memory (`memcpy`/`memmove`/`memset`), and optimizer hints; unsupported intrinsics raise a descriptive error |
 | `@cfunction(f, rt, at)` (`Ptr{Cvoid}`) and `@cfunction($closure, rt, at)` (`Base.CFunction`) | yes — 512-slot static `__TEXT` trampoline pool (permanent pointers are deduplicated; closure handles are GC-finalized and recycled; foreign OS threads are adopted automatically) |
 | structs with atomic fields, inline `Union` fields, or GC-pointer fields in return structs | **no** — rejected with a descriptive error |
-| `llvmcall` and non-C calling conventions (`stdcall`, `fastcall`, etc.) | **no** |
+| raw-IR `Core.Intrinsics.llvmcall(...)` and non-C calling conventions (`stdcall`, `fastcall`, etc.) | **no** |
 
 Each unsupported case raises a message naming the reason, rather than passing
 arguments incorrectly.
@@ -368,7 +369,10 @@ Two ways to check it:
      ...
      snprintf varargs   -> "42 2.50"
      snprintf promote   -> "-7 1.25"
-   julia_ios_ccall_selftest: 29/29 cases passed
+     ...
+     llvm.powi f16/32/64-> ok
+     llvm.fshl/fshr     -> ok
+   julia_ios_ccall_selftest: 44/44 cases passed
    ```
 
    Each case catches its own error, so a signature the interpreter cannot
