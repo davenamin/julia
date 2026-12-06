@@ -127,17 +127,6 @@ else
     fail "the iOS RT_LLVMLINK is missing:$missing"
 fi
 
-# libffi has to be in DEP_LIBS (so it builds) *and* DEP_LIBS_STAGED_ALL (so
-# `version-check-libffi` and the uninstall rules exist); missing the second
-# fails the build with "No rule to make target 'version-check-libffi'".
-# DEP_LIBS_STAGED_ALL is a backslash-continued list, so match it as one string.
-staged_all=$(sed -nE '/^DEP_LIBS_STAGED_ALL[[:space:]]*:?=/,/[^\\]$/p' deps/Makefile | tr -d '\\\n')
-if grep -qE '^DEP_LIBS \+= libffi' deps/Makefile && [[ "$staged_all" == *libffi* ]]; then
-    pass "libffi is in both DEP_LIBS and DEP_LIBS_STAGED_ALL"
-else
-    fail "libffi missing from DEP_LIBS or DEP_LIBS_STAGED_ALL in deps/Makefile"
-fi
-
 # A `goto` whose label does not exist in the same file.  This catches an
 # iOS-only block written against one release's version of a function and
 # merged onto another's without conflict, since it sits in a region only this
@@ -188,23 +177,25 @@ for name in re.findall(r"\b(?:XX|YY)\((\w+),", open("src/jl_exported_data.inc").
 for name in re.findall(r"\bDEFINE_FIELD_ACCESSORS\((\w+)\)", open("src/julia.h").read()):
     declared.add("jl_field_" + name)
 
-IOS_COND = re.compile(r"_OS_IOS_|JL_CCALL_FFI")
-NEGATED = re.compile(r"!\s*(?:defined\s*\(\s*)?(?:_OS_IOS_|JL_CCALL_FFI)")
+IOS_COND = re.compile(r"_OS_IOS_|JL_CCALL_IOS")
+NEGATED = re.compile(r"!\s*(?:defined\s*\(\s*)?(?:_OS_IOS_|JL_CCALL_IOS)")
 
 bad = []
 for f in sorted(glob.glob("src/*.c") + glob.glob("src/*.cpp")):
     src = strip_comments(open(f, errors="ignore").read())
     if not IOS_COND.search(src):
         continue
-    # Names this file defines itself: macros, file-scope functions, typedefs.
+    # Names this file defines itself: macros, file-scope functions, typedefs,
+    # and file-local asm declarations (`extern ... name(` or `extern ... name[`).
     local = set(re.findall(r"^\s*#\s*define\s+(\w+)", src, re.M))
     local.update(re.findall(r"^\}\s*(\w+);", src, re.M))
     local.update(re.findall(r"^\s*static\s+[^;()]*?\b(\w+)\s*\(", src, re.M))
+    local.update(re.findall(r"^\s*extern\s+[^;()]*?\b(\w+)\s*(?:\(|\[)", src, re.M))
     local.update(re.findall(r"^\w[\w \t\*]*?\b(\w+)\s*\([^;]*$", src, re.M))
 
     # One frame per open #if, as (condition names iOS, this branch is iOS-only).
     # The first is kept so that `#else` can invert -- the body guarded by
-    # `#if !JL_CCALL_FFI ... #else` is the iOS one.
+    # `#if !JL_CCALL_IOS ... #else` is the iOS one.
     def branch(kw, rest):
         names = bool(IOS_COND.search(rest))
         negated = bool(NEGATED.search(rest)) or kw == "ifndef"
@@ -250,23 +241,8 @@ fi
 # `_OS_IOS_` is one this environment cannot build at all -- processor_arm.cpp
 # wants an ARM host, jitlayers.cpp a matching LLVM -- and is skipped rather
 # than blamed.
-FFI_INC=""
-if [[ -f /usr/include/ffi.h ]]; then
-    FFI_INC="/usr/include"
-elif ffi_dir=$(pkg-config --variable=includedir libffi 2>/dev/null) && [[ -f "$ffi_dir/ffi.h" ]]; then
-    FFI_INC="$ffi_dir"
-elif sdk=$(xcrun --show-sdk-path 2>/dev/null) && [[ -f "$sdk/usr/include/ffi/ffi.h" ]]; then
-    FFI_INC="$sdk/usr/include/ffi"
-else
-    for d in /usr/include/*-linux-gnu; do
-        [[ -f "$d/ffi.h" ]] && FFI_INC="$d" && break
-    done
-fi
-
 if ! command -v cc >/dev/null 2>&1 || ! command -v llvm-config >/dev/null 2>&1; then
     skip "iOS-only code compile check (needs cc and llvm-config)"
-elif [[ -z "$FFI_INC" ]]; then
-    skip "iOS-only code compile check (no ffi.h; install libffi-dev)"
 else
     gendir=$(mktemp -d)
     trap 'rm -rf "$gendir"' EXIT
@@ -291,7 +267,7 @@ else
     cc_werror="-Werror=implicit-function-declaration -Werror=implicit-int"
     cc_werror="$cc_werror -Werror=incompatible-pointer-types -Werror=int-conversion"
     cc_inc="-D_GNU_SOURCE -I src -I src/support -I src/flisp -I contrib/ios -I $gendir"
-    cc_inc="$cc_inc -I $(llvm-config --includedir) -I $FFI_INC"
+    cc_inc="$cc_inc -I $(llvm-config --includedir)"
 
     # contrib/ios/*.c comes along unconditionally: the embedding helper and
     # the simulator harness are compiled by an app target and by the simulator
@@ -301,7 +277,7 @@ else
     # interpreted-ccall path without carrying an iOS macro themselves --
     # src/interpreter.c and src/toplevel.c.  Both are edited by this fork, and
     # neither was covered while the pattern only looked for _OS_IOS_.
-    for f in $(grep -lE '_OS_IOS_|JL_CCALL_FFI|jl_foreigncall_interpretable' src/*.c src/*.cpp 2>/dev/null) \
+    for f in $(grep -lE '_OS_IOS_|JL_CCALL_IOS|jl_foreigncall_interpretable' src/*.c src/*.cpp 2>/dev/null) \
              contrib/ios/*.c; do
         [[ -f "$f" ]] || continue
         case "$f" in

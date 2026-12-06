@@ -135,23 +135,20 @@ public enum JuliaSmokeRunner {
         record("julia_ios_blas_report", blasRc == 0, "rc=\(blasRc)")
 
         let ccallFailures = julia_ios_ccall_selftest()
-        record("julia_ios_ccall_selftest (libffi)", ccallFailures == 0,
+        record("julia_ios_ccall_selftest (Apple ARM64)", ccallFailures == 0,
                ccallFailures == 0 ? "all cases passed" : "\(ccallFailures) failure(s)")
 
-        #if !targetEnvironment(simulator)
-        let (cfuncRejected, cfuncErr) = evalBool("""
+        let (cfuncOk, cfuncDetail) = evalBool("""
             let m = Module()
-                fn = Core.eval(m, :(f() = @cfunction(identity, Any, (Any,))))
-                try
-                    Base.invokelatest(fn)
-                    false
-                catch e
-                    occursin("cfunction", sprint(showerror, e))
-                end
+                Core.eval(m, :(add_scale(x::Int32)::Int32 = x * Int32(3)))
+                fn = Core.eval(m, :(() -> begin
+                    p = @cfunction(add_scale, Int32, (Int32,))
+                    ccall(p, Int32, (Int32,), Int32(14)) == Int32(42)
+                end))
+                Base.invokelatest(fn)
             end
         """)
-        record("@cfunction rejected without crash", cfuncRejected, cfuncErr)
-        #endif
+        record("@cfunction static trampoline (no JIT)", cfuncOk, cfuncDetail)
 
         let (envOk, envDetail) = evalBool("""
             Base.IOS === true &&

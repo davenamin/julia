@@ -362,7 +362,7 @@ JL_DLLEXPORT jl_module_t *jl_base_relative_to(jl_module_t *m)
     return jl_top_module;
 }
 
-static void expr_attributes(jl_value_t *v, jl_array_t *body, int *has_ccall, int *has_cfunction, int *has_defs, int *has_opaque)
+static void expr_attributes(jl_value_t *v, jl_array_t *body, int *has_ccall, int *has_defs, int *has_opaque)
 {
     if (!jl_is_expr(v))
         return;
@@ -386,12 +386,11 @@ static void expr_attributes(jl_value_t *v, jl_array_t *body, int *has_ccall, int
         *has_defs = 1;
     }
     else if (head == jl_cfunction_sym) {
-        *has_ccall = 1;
-        *has_cfunction = 1;
+        *has_ccall |= 1;
         return;
     }
     else if (head == jl_foreigncall_sym) {
-        *has_ccall = 1;
+        *has_ccall |= 1;
         return;
     }
     else if (head == jl_new_opaque_closure_sym) {
@@ -415,7 +414,7 @@ static void expr_attributes(jl_value_t *v, jl_array_t *body, int *has_ccall, int
         }
         if (called != NULL) {
             if (jl_is_intrinsic(called) && jl_unbox_int32(called) == (int)llvmcall) {
-                *has_ccall = 1;
+                *has_ccall |= 2;
             }
             // TODO: rely on latestworld instead of function callee detection here (or add it to jl_is_toplevel_only_expr)
             if (called == BUILTIN(_typebody) || called == BUILTIN(declare_const)) {
@@ -428,7 +427,7 @@ static void expr_attributes(jl_value_t *v, jl_array_t *body, int *has_ccall, int
     for (i = 0; i < jl_array_nrows(e->args); i++) {
         jl_value_t *a = jl_exprarg(e, i);
         if (jl_is_expr(a))
-            expr_attributes(a, body, has_ccall, has_cfunction, has_defs, has_opaque);
+            expr_attributes(a, body, has_ccall, has_defs, has_opaque);
     }
 }
 
@@ -437,28 +436,21 @@ int jl_code_requires_compiler(jl_code_info_t *src, int include_force_compile)
     jl_array_t *body = src->code;
     assert(jl_typetagis(body, jl_array_any_type));
     size_t i;
-    int has_ccall = 0, has_cfunction = 0, has_defs = 0, has_opaque = 0;
+    int has_ccall = 0, has_defs = 0, has_opaque = 0;
     if (include_force_compile && jl_has_meta(body, jl_force_compile_sym))
         return 1;
     for(i=0; i < jl_array_nrows(body); i++) {
         jl_value_t *stmt = jl_array_ptr_ref(body,i);
-        expr_attributes(stmt, body, &has_ccall, &has_cfunction, &has_defs, &has_opaque);
-        // `@cfunction` needs a code address and so always requires codegen.  A
-        // plain `ccall` does not, on builds whose interpreter can perform one
-        // (see src/interpreter-ccall.c); there, let the caller's usual
-        // compile_enabled checks decide instead of forcing compilation here.
-        if (has_cfunction)
+        expr_attributes(stmt, body, &has_ccall, &has_defs, &has_opaque);
+        // `llvmcall` (bit 2) always requires codegen; `:foreigncall` and
+        // `:cfunction` (bit 1) do not on builds whose interpreter handles them.
+        if ((has_ccall & 2) || (has_ccall && !jl_foreigncall_interpretable()))
             return 1;
-        if (has_ccall) {
-            if (!jl_foreigncall_interpretable())
-                return 1;
-            has_ccall = 0;   // keep scanning: a later statement may be a cfunction
-        }
     }
     return 0;
 }
 
-static void body_attributes(jl_array_t *body, int *has_ccall, int *has_cfunction, int *has_defs, int *has_loops, int *has_opaque, int *forced_compile)
+static void body_attributes(jl_array_t *body, int *has_ccall, int *has_defs, int *has_loops, int *has_opaque, int *forced_compile)
 {
     size_t i;
     *has_loops = 0;
@@ -474,7 +466,7 @@ static void body_attributes(jl_array_t *body, int *has_ccall, int *has_cfunction
                     *has_loops = 1;
             }
         }
-        expr_attributes(stmt, body, has_ccall, has_cfunction, has_defs, has_opaque);
+        expr_attributes(stmt, body, has_ccall, has_defs, has_opaque);
     }
     *forced_compile = jl_has_meta(body, jl_force_compile_sym);
 }
@@ -713,19 +705,19 @@ JL_DLLEXPORT jl_value_t *jl_toplevel_eval_flex(jl_module_t *JL_NONNULL m, jl_val
         return (jl_value_t*)ex;
     }
 
-    int has_ccall = 0, has_cfunction = 0, has_defs = 0, has_loops = 0, has_opaque = 0, forced_compile = 0;
+    int has_ccall = 0, has_defs = 0, has_loops = 0, has_opaque = 0, forced_compile = 0;
     assert(head == jl_thunk_sym);
     thk = (jl_code_info_t*)jl_exprarg(ex, 0);
     if (!jl_is_code_info(thk) || !jl_typetagis(thk->code, jl_array_any_type)) {
         jl_eval_errorf(m, *toplevel_filename, *toplevel_lineno,
             "malformed \"thunk\" statement");
     }
-    body_attributes((jl_array_t*)thk->code, &has_ccall, &has_cfunction, &has_defs, &has_loops, &has_opaque, &forced_compile);
+    body_attributes((jl_array_t*)thk->code, &has_ccall, &has_defs, &has_loops, &has_opaque, &forced_compile);
 
     jl_value_t *result;
-    // As in jl_code_requires_compiler: `@cfunction` forces codegen, and so does
-    // a `ccall` unless this build's interpreter can perform one.
-    int needs_codegen = has_cfunction || (has_ccall && !jl_foreigncall_interpretable());
+    // As in jl_code_requires_compiler: `llvmcall` (bit 2) forces codegen,
+    // while `:foreigncall` and `:cfunction` (bit 1) can be interpreted on iOS.
+    int needs_codegen = (has_ccall & 2) || (has_ccall && !jl_foreigncall_interpretable());
     if (needs_codegen ||
             ((forced_compile || (!has_defs && fast && has_loops)) &&
             jl_options.compile_enabled != JL_OPTIONS_COMPILE_OFF &&
@@ -747,11 +739,10 @@ JL_DLLEXPORT jl_value_t *jl_toplevel_eval_flex(jl_module_t *JL_NONNULL m, jl_val
     else {
         // use interpreter
         assert(thk);
-        // A `:foreigncall` carries its return and argument types as unevaluated
-        // expressions until `jl_resolve_definition_effects_in_ir` replaces
-        // them with the type and the svec.  Method bodies get that at
-        // definition time; a top-level thunk needs it here before the
-        // interpreter can perform the call.
+        // `:foreigncall` and `:cfunction` carry their declared types as
+        // unevaluated expressions until `jl_resolve_definition_effects_in_ir`
+        // resolves them.  Method bodies get that at definition time; a
+        // top-level thunk needs it here before the interpreter executes it.
         if (has_opaque || (has_ccall && jl_foreigncall_interpretable())) {
             jl_resolve_definition_effects_in_ir((jl_array_t*)thk->code, m, NULL, NULL, 0);
         }

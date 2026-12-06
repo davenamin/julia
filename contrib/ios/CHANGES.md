@@ -35,7 +35,9 @@ Julia code opens (`libgmp`, `@rpath/libz.1.dylib`) onto that layout
 **A device cannot map executable memory or spawn a process.**  So there is
 no JIT and no subprocess.  Code baked into the sysimage runs natively;
 everything else runs in the interpreter (`--compile=min`), which the port
-teaches to make foreign calls through libffi (`src/interpreter-ccall.c`).
+teaches to perform foreign calls (`ccall`) and C callbacks (`@cfunction`)
+through a self-contained Apple ARM64 ABI dispatcher and static trampoline pool
+(`src/interpreter-ccall.c`).
 The one place the stdlibs depend on a subprocess for ordinary use — Pkg
 decompressing archives — gets an in-process implementation.  The simulator
 has neither restriction, which matters for what its test results mean; see
@@ -50,12 +52,11 @@ Almost every change is conditional on `IOS=1` in the build or on the
 | Path | Purpose |
 |---|---|
 | `sysimage-ios.mk` | The cross-targeted sysimage build: the host julia emits an iOS arm64 object via `--target`, which is then linked with the iOS SDK. |
-| `src/interpreter-ccall.c` | Foreign calls from interpreted code, through libffi. |
-| `deps/libffi.mk`, `deps/libffi.version`, `deps/checksums/libffi-*` | libffi, built for iOS only. |
+| `src/interpreter-ccall.c` | Apple ARM64 `ccall` dispatcher and 512-slot static `@cfunction` trampoline pool for interpreted code (no libffi, no writable-executable memory). |
 | `deps/patches/llvm-libunwind-ios-public-dyld-api.patch` | Replaces a private dyld call in libunwind with public API. |
 | `deps/patches/libgit2-ios-openssl-sectrust.patch` | Verifies libgit2 OpenSSL TLS peer certificates with Apple `SecTrustEvaluateWithError` on iOS (replacing deprecated SecureTransport). |
 | `deps/tools/objconv-fix-alignment.sh` | Wrapper for the OpenBLAS ILP64 symbol-suffixing step; restores the archive member alignment Apple's linker requires. |
-| `stdlib/patches/Downloads-ios-precompile-guard.patch` | Guards `Downloads.jl`'s top-level precompile workload with `Base.generating_output()` so `using Pkg` / `using Downloads` loads from source without JIT/`@cfunction`. |
+| `stdlib/patches/Downloads-ios-precompile-guard.patch` | Guards `Downloads.jl`'s top-level precompile workload with `Base.generating_output()` so `using Pkg` / `using Downloads` avoids unnecessary load-time work when loaded from source. |
 | `stdlib/patches/Pkg-spawn-free-gzip.patch` | In-process gzip and zstd decompression for Pkg. |
 | `stdlib/patches/LinearAlgebra-ios-accelerate.patch` | Forwards Apple's Accelerate over OpenBLAS on iOS. |
 | `contrib/ios/README.md` | Build guide documenting all scripts, options, recipes, Xcode integration, and testing. |
@@ -104,8 +105,8 @@ Almost every change is conditional on `IOS=1` in the build or on the
   executable.
 - `src/Makefile` — compiles `interpreter-ccall.c`; skips `libjulia-codegen`
   when `IOS_CODEGEN=0`; names the LLVM link libraries directly, because the
-  `llvm-config` built for iOS cannot be run to ask; links libffi; omits the
-  linker flags that reference private dyld symbols.
+  `llvm-config` built for iOS cannot be run to ask; omits the linker flags
+  that reference private dyld symbols.
 - `sysimage-ios.mk` — described in the next section.
 
 ### The sysimage build
@@ -181,8 +182,6 @@ fixes:
   not `<sys/random.h>`.
 - `CompilerSupportLibraries` is skipped: iOS has no GCC runtime libraries,
   and the rule would copy the host's.
-- libffi 3.5.2 is added, built only under `IOS=1` and linked statically into
-  `libjulia-internal`, so it costs no extra framework.  It is MIT-licensed.
 
 `deps/tools/stdlib-external.mk` gains a `source-patched` step that applies
 `stdlib/patches/<Name>-*.patch` to an external stdlib after extraction.  The
@@ -202,17 +201,23 @@ directory is separate from `deps/patches/` because the two namespaces overlap
   `contrib/ios/Makefile` names frameworks by.  Absolute paths are not
   remapped.
 - `interpreter-ccall.c`, `interpreter.c`, `toplevel.c`, `julia_internal.h` —
-  perform `:foreigncall` in the interpreter with libffi's `ffi_call`, which
-  needs no executable memory.  Julia otherwise forces compilation of any code
-  containing a `ccall`; on iOS that requirement is kept only for `@cfunction`,
-  which needs a code address C can call and so cannot work without code
-  generation.  Types are passed the way codegen passes them, including
-  static-parameter substitution, `Ref{T}`, boxed values, concrete non-opaque
-  structs (immutable or mutable) by value, pointer-free struct returns,
-  variadic callees with C default promotions, trailing `:foreigncall` GC
-  roots, and `gc_safe` calls.  `Int128`/`UInt128`, `Float16`, non-pointerfree
-  struct returns, atomic/inline-Union fields, and `VecElement` vectors raise
-  an error naming the reason.  Other platforms keep the original behaviour,
+  perform both `:foreigncall` (`ccall`) and `:cfunction` (`@cfunction`) in the
+  interpreter using a self-contained Apple ARM64 (DarwinPCS) dispatcher and a
+  512-slot static trampoline pool in `__TEXT,__text`, requiring neither libffi
+  nor executable-memory allocation.  Julia otherwise forces compilation of any
+  code containing `ccall` or `@cfunction`; on iOS only `llvmcall` still forces
+  codegen.  Types are passed the way codegen passes them: integers up to
+  `Int128`/`UInt128` (including Apple odd-register placement), `Float16`/
+  `Float32`/`Float64`, 64- and 128-bit `VecElement` NEON vectors, HFAs/HVAs,
+  empty structs, concrete non-opaque structs (immutable or mutable) at any
+  size (registers, stack, pass-by-ref, `x8` `sret`), `Ref{T}`, boxed values,
+  `ccall` and `cdecl`, static-parameter substitution, variadic callees with
+  Apple stack slots and C default promotions, trailing `:foreigncall` GC
+  roots, `gc_safe` calls, permanent deduplicated `@cfunction(f, ...)`
+  pointers, GC-finalized `@cfunction($closure, ...)` handles, and automatic
+  foreign-thread adoption (`jl_adopt_thread`).  Non-pointerfree struct
+  returns, atomic fields, inline `Union` fields, and non-C calling conventions
+  raise a descriptive error.  Other platforms keep the original behaviour,
   including raising before any argument is evaluated.
 - `jitlayers.cpp` — on device builds with `IOS_CODEGEN=1`, raise a Julia
   error naming the method (`JL_NORETURN`) when code generation is attempted,
@@ -329,8 +334,9 @@ push.
 
 The simulator is the only place iOS-targeted code executes in CI, and what
 it shows has a boundary.  It defines `TARGET_OS_IPHONE`, so everything behind
-`_OS_IOS_` is live: the libffi foreign calls, the sysctl CPU detection, the
-framework `dlopen` fallback, Accelerate forwarding.  But it runs under macOS
+`_OS_IOS_` is live: the Apple ARM64 `ccall`/`@cfunction` interpreter, the
+sysctl CPU detection, the framework `dlopen` fallback, Accelerate forwarding.
+But it runs under macOS
 rules — the JIT works, `fork`/`exec` succeed, the bundle is writable — so it
 cannot show anything caused by a device *restriction*.  For physical-device
 verification on real iOS hardware (W^X, read-only bundle, Jetsam
@@ -363,9 +369,11 @@ of `loading`) cannot run on iOS and are not part of either selection.
 ## Known limitations
 
 - Simulator slices are arm64 only (Apple-silicon hosts).
-- Code outside the sysimage is interpreted on a device.  It can call C
-  through libffi, but `@cfunction` cannot work, and `Int128`/`UInt128`,
-  `Float16` and SIMD vectors cannot cross a foreign call.
+- Code outside the sysimage is interpreted on a device.  It can perform full
+  Apple ARM64 `ccall`s and `@cfunction` callbacks (up to 512 simultaneously
+  live trampoline slots), but `llvmcall`, non-C calling conventions, and
+  structs with atomic or inline `Union` fields require compilation into the
+  sysimage.
 - Only pure-Julia packages can be baked into the sysimage.  A package with a
   binary (`_jll`) dependency needs that library built for iOS and shipped as
   a framework, which nothing here automates.
