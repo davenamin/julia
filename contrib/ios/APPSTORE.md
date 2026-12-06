@@ -371,7 +371,7 @@ Two ways to check it:
      ...
      snprintf varargs   -> "42 2.50"
      snprintf promote   -> "-7 1.25"
-   julia_ios_ccall_selftest: 17/17 cases passed
+   julia_ios_ccall_selftest: 29/29 cases passed
    ```
 
    Each case catches its own error, so a signature the interpreter cannot

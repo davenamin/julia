@@ -8,7 +8,8 @@ moved onto a later release — without reading the whole diff.
 
 Related documents:
 
-- `build-xcframework.sh` — how to build; its header lists every option.
+- `README.md` — how to build, every script and option, recipes, and Xcode integration.
+- `build-xcframework.sh` — end-to-end build script; its header mirrors the build options.
 - `julia_ios_init.h` — how an app starts the runtime.
 - `APPSTORE.md` — what the build does for App Store submission, and what
   each app still has to answer or verify itself.
@@ -54,8 +55,10 @@ Almost every change is conditional on `IOS=1` in the build or on the
 | `deps/patches/llvm-libunwind-ios-public-dyld-api.patch` | Replaces a private dyld call in libunwind with public API. |
 | `deps/patches/libgit2-ios-openssl-sectrust.patch` | Verifies libgit2 OpenSSL TLS peer certificates with Apple `SecTrustEvaluateWithError` on iOS (replacing deprecated SecureTransport). |
 | `deps/tools/objconv-fix-alignment.sh` | Wrapper for the OpenBLAS ILP64 symbol-suffixing step; restores the archive member alignment Apple's linker requires. |
+| `stdlib/patches/Downloads-ios-precompile-guard.patch` | Guards `Downloads.jl`'s top-level precompile workload with `Base.generating_output()` so `using Pkg` / `using Downloads` loads from source without JIT/`@cfunction`. |
 | `stdlib/patches/Pkg-spawn-free-gzip.patch` | In-process gzip and zstd decompression for Pkg. |
 | `stdlib/patches/LinearAlgebra-ios-accelerate.patch` | Forwards Apple's Accelerate over OpenBLAS on iOS. |
+| `contrib/ios/README.md` | Build guide documenting all scripts, options, recipes, Xcode integration, and testing. |
 | `contrib/ios/Makefile` | Bundles each built library as its own framework, verifies load commands/platforms/exclusions, generates dSYMs, strips DWARF, and signs them. |
 | `contrib/ios/build-xcframework.sh` | Builds both slices, combines them into xcframeworks, stages `julia-runtime-resources/` (rejecting stray dylibs), and emits a local SwiftPM `Package.swift`. |
 | `contrib/ios/ci-build-slice.sh` | CI wrapper around `build-xcframework.sh` with collapsible failure summaries. |
@@ -241,6 +244,10 @@ directory is separate from `deps/patches/` because the two namespaces overlap
 
 - `CompilerSupportLibraries_jll`, `OpenBLAS_jll` — do not load the GCC
   runtime libraries or libgfortran on iOS, which has neither.
+- `stdlib/patches/Downloads-ios-precompile-guard.patch` — guards `Downloads.jl`'s
+  top-level precompile workload with `if Base.generating_output()` so loading
+  `Downloads` (and therefore `Pkg`) from source in interpreter-only /
+  `IOS_CODEGEN=0` builds does not invoke `Curl.Easy()` / `@cfunction`.
 - `stdlib/patches/Pkg-spawn-free-gzip.patch` — Pkg decompresses every archive
   by piping it through a bundled executable.  The patch routes all archive
   reads (`unpack`, `download_verify_unpack`, `verify_archive_tree_hash`,
@@ -254,8 +261,8 @@ directory is separate from `deps/patches/` because the two namespaces overlap
   OpenBLAS when LinearAlgebra loads on iOS.  OpenBLAS remains the complete
   fallback; `APPSTORE.md` covers the details.
 
-Both are patches because Pkg and LinearAlgebra are external stdlibs pinned to
-an upstream commit.
+These are patches because Downloads, Pkg, and LinearAlgebra are external
+stdlibs pinned to an upstream commit.
 
 ## Changes that are not iOS-gated
 
@@ -267,10 +274,12 @@ merge has to look at even if it never builds for iOS:
 - The `julia.h` include form.
 - The `deps/libsuitesparse.mk` `USE_GPL_LIBS=0` project subset and
   `$(build_shlibdir)` cleanup fix.
-- The external-stdlib patch step, and so the two patches themselves: the Pkg
-  in-process path exists everywhere and is selected by `Base.IOS` or
-  `JULIA_PKG_NO_SUBPROCESS=1`; `BLAS.forward_accelerate!` and `BLAS.report`
-  are defined everywhere and called automatically only under `Base.IOS`.
+- The external-stdlib patch step, and so the patches themselves: the Downloads
+  `Base.generating_output()` guard preserves precompilation everywhere while
+  allowing source loads without codegen; the Pkg in-process path exists
+  everywhere and is selected by `Base.IOS` or `JULIA_PKG_NO_SUBPROCESS=1`;
+  `BLAS.forward_accelerate!` and `BLAS.report` are defined everywhere and
+  called automatically only under `Base.IOS`.
 - Dependency build robustness: `deps/tools/jldownload` retries and removes a
   partial download; GMP is fetched from ftp.gnu.org before gmplib.org; the
   objconv alignment wrapper; host-compiler flags in `CC_FOR_BUILD`-style
@@ -297,18 +306,19 @@ because the expensive pieces are shared:
 3. **`ios-sim`** builds the simulator slice (`IOS_CODEGEN=1`), verifies no
    GPL SuiteSparse frameworks were emitted, validates the generated
    `Package.swift` manifest and `libgit2`'s OpenSSL + SecTrust linkage, runs
-   `simulator-selftest` (17 interpreted `ccall`s, BLAS/LAPACK,
-   `SuiteSparse_jll`, `Zlib_jll`/`Zstd_jll`, `LibGit2_jll` HTTPS/SSH, and
-   in-process Pkg gzip+zstd decompression), runs Tier 1 (JIT) and Tier 2
-   (interpreter), verifies **codegen-stub mode** (running default-mode
-   `selftest` and Tier 2 with `libjulia-codegen.framework` and
-   `libLLVM.framework` removed), and runs `make -C src analyze` over the iOS
-   configuration.
+   `simulator-selftest` (29 interpreted `ccall` positive + error-reporting
+   cases, `dlload.c` fallback edge cases, `Sys.CPU_NAME`, Accelerate ILP64,
+   `SuiteSparse_jll`, `Zlib_jll`/`Zstd_jll`, `LibGit2` init + HTTPS/SSH, and
+   interpreter-mode Pkg gzip+zstd+Tar decompression), runs Tier 1 (JIT) and
+   Tier 2 (interpreter), verifies **codegen-stub mode** (running default-mode
+   `selftest` including `@cfunction` rejection and Tier 2 with
+   `libjulia-codegen.framework` and `libLLVM.framework` removed), and runs
+   `make -C src analyze` over the iOS configuration.
 4. **`ios-sim-nocodegen`** builds the simulator slice directly with the
    default `IOS_CODEGEN=0` (minimal LLVM, no `libjulia-codegen` or `libLLVM`),
    verifies the outputs (`Package.swift`, `libgit2` OpenSSL + SecTrust, no
-   GPL/codegen frameworks), and runs default-mode `simulator-selftest` and
-   Tier 2 in the simulator.
+   GPL/codegen frameworks), and runs default-mode `simulator-selftest`,
+   no-JIT/no-codegen `--pkg-decompress`, and Tier 2 in the simulator.
 5. **`ios-build`** builds the device slice with the default `IOS_CODEGEN=0`
    and verifies the artifacts (arm64 `IOS` platform, `Package.swift`, `libgit2`
    OpenSSL + SecTrust, no GPL SuiteSparse, no `libjulia-codegen`/`libLLVM`).
