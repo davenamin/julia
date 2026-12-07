@@ -386,11 +386,12 @@ static int run_arm64_clang_abi_selftest(void)
 
 // Runtime checks that run in interpreter mode (and in codegen-stub mode
 // without libjulia-codegen / libLLVM): verify USE_GPL_LIBS=0 + SuiteSparse_jll,
-// Zlib/Zstd framework loading, LinearAlgebra BLAS/LAPACK + Accelerate ILP64,
-// LibGit2 init & HTTPS/SSH, dlload framework fallback edge cases, sysctl CPU
-// detection, and julia_ios_init_with_paths defaults.
-// Expects SuiteSparse_jll, Zlib_jll, Zstd_jll, LibGit2_jll, LibGit2,
-// NetworkOptions, LinearAlgebra, Libdl to be loaded in Main beforehand.
+// Zlib/Zstd and GMP/MPFR framework loading, LinearAlgebra BLAS/LAPACK +
+// Accelerate ILP64, LibGit2 init & HTTPS/SSH, dlload framework fallback edge
+// cases, sysctl CPU detection, and julia_ios_init_with_paths defaults.
+// Expects SuiteSparse_jll, Zlib_jll, Zstd_jll, GMP_jll, MPFR_jll, LibGit2_jll,
+// LibGit2, NetworkOptions, LinearAlgebra, Libdl, Downloads to be loaded in
+// Main beforehand.
 static const char *runtime_selftest_src =
     "let f = 0, n = 0\n"
     "  n += 1\n"
@@ -451,6 +452,19 @@ static const char *runtime_selftest_src =
     "            ok ? \"\" : \"  WRONG\")\n"
     "  catch e\n"
     "    f += 1; println(stderr, \"  Zlib_jll + Zstd_jll        -> \", sprint(showerror, e))\n"
+    "  end\n"
+
+    "  n += 1\n"
+    "  try\n"
+    "    ok = !isempty(GMP_jll.libgmp_path) &&\n"
+    "         !isempty(GMP_jll.libgmpxx_path) &&\n"
+    "         !isempty(MPFR_jll.libmpfr_path) &&\n"
+    "         big(2)^100 == parse(BigInt, \"1267650600228229401496703205376\") &&\n"
+    "         isapprox(sin(BigFloat(0.5)), sin(0.5); atol=1e-15)\n"
+    "    f += ok ? 0 : 1\n"
+    "    println(stderr, \"  GMP_jll + MPFR_jll         -> \", ok ? \"ok\" : \"WRONG\")\n"
+    "  catch e\n"
+    "    f += 1; println(stderr, \"  GMP_jll + MPFR_jll         -> \", sprint(showerror, e))\n"
     "  end\n"
 
     "  n += 1\n"
@@ -698,7 +712,7 @@ int main(int argc, char **argv)
             rc = fail("run_arm64_clang_abi_selftest");
         }
 
-        jl_eval_string("using SuiteSparse_jll, Zlib_jll, Zstd_jll, LibGit2_jll, LibGit2, NetworkOptions, LinearAlgebra, Libdl, Downloads");
+        jl_eval_string("using SuiteSparse_jll, Zlib_jll, Zstd_jll, GMP_jll, MPFR_jll, LibGit2_jll, LibGit2, NetworkOptions, LinearAlgebra, Libdl, Downloads");
         if (jl_exception_occurred()) {
             report_exception("loading runtime stdlibs");
             rc = fail("loading runtime stdlibs");

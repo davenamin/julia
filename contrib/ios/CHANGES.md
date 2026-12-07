@@ -319,8 +319,8 @@ because the expensive pieces are shared:
    positive + error-reporting cases, 13 Apple Clang-compiled ARM64 ABI
    cross-checks including foreign-thread `@cfunction`, `dlload.c` fallback edge
    cases, `Sys.CPU_NAME`, Accelerate ILP64, `SuiteSparse_jll`, `Zlib_jll`/
-   `Zstd_jll`, `Downloads.download`, `LibGit2` init + HTTPS/SSH, and
-   interpreter-mode Pkg gzip+zstd+Tar decompression), runs Tier 1 (JIT) and
+   `Zstd_jll`, `GMP_jll`/`MPFR_jll`, `Downloads.download`, `LibGit2` init +
+   HTTPS/SSH, and interpreter-mode Pkg gzip+zstd+Tar decompression), runs Tier 1 (JIT) and
    Tier 2 (interpreter), verifies **codegen-stub mode** (running default-mode
    `selftest` including `@cfunction` callbacks and Tier 2 with
    `libjulia-codegen.framework` and `libLLVM.framework` removed), and runs
