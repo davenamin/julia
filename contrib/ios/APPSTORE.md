@@ -120,8 +120,8 @@ defaults **`IOS_CODEGEN = 0`** on iOS.  In this mode:
 - `contrib/ios/Makefile` verifies that neither `libLLVM.framework` nor
   `libjulia-codegen.framework` is emitted.
 
-This cuts the framework set by ~107 MB (measured at ~248 MB across 28
-frameworks on device with `IOS_CODEGEN=0`, vs ~355 MB across 30 frameworks
+This cuts the framework set by ~110 MB (measured at ~243 MB across 29
+frameworks on device with `IOS_CODEGEN=0`, vs ~356 MB across 31 frameworks
 with `IOS_CODEGEN=1`) and dramatically shortens device cross-builds.  For
 simulator development where you want the JIT enabled, build with
 `IOS_CODEGEN=1` (note that device and simulator slices combined into an

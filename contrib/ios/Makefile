@@ -185,9 +185,8 @@ install-headers: | $(framework_destdirs)
 # on any load command that is neither a system path nor a framework actually
 # emitted — a dep with a surprising install-name breaks here, not at launch.
 #
-# Not bundled: libgmpxx (GMP's C++ bindings), libLTO and libRemarks (LLVM
-# tooling).  Nothing in the runtime references them and they add real
-# megabytes to every app.
+# Not bundled: libLTO and libRemarks (LLVM tooling).  Nothing in the runtime
+# references them and they add real megabytes to every app.
 #
 # Each framework gets a minimal Info.plist — CFBundleExecutable must match
 # the binary, and MinimumOSVersion / platform keys are required at
@@ -273,7 +272,7 @@ install-libs: | $(framework_destdirs)
 		name=$$(basename "$$lib"); \
 		case "$$name" in \
 			libjulia.*|libccalltest*|libccalllazy*|libllvmcalltest*) continue ;; \
-			libgmpxx*|libLTO*|libRemarks*) continue ;; \
+			libLTO*|libRemarks*) continue ;; \
 		esac; \
 		case "$(USE_GPL_LIBS):$$name" in \
 			0:libcholmod*|0:libklu_cholmod*|0:librbio*|0:libspqr*|0:libumfpack*) continue ;; \
