@@ -60,7 +60,7 @@ On the first run, `build-xcframework.sh`:
 <output-dir>/
 ├── Package.swift                 # Local SwiftPM package exposing product "Julia"
 ├── Sources/JuliaInit/            # Embedded copy of julia_ios_init.{c,h}
-├── xcframeworks/                 # One .xcframework per library (28 with IOS_CODEGEN=0)
+├── xcframeworks/                 # One .xcframework per library (29 with IOS_CODEGEN=0)
 │   ├── Julia.xcframework         # libjulia loader + Headers/Modules
 │   ├── JuliaSysimage.xcframework # Baked arm64 sysimage (sys.dylib)
 │   ├── libjulia-internal.xcframework
@@ -110,7 +110,7 @@ as Make variables to `make IOS=1 ...`.
 
 | Option | Default | Scope | Description |
 |---|---|---|---|
-| `IOS_CODEGEN` | `0` | `Make.inc` / `build-xcframework.sh` | `0` builds support-only static LLVM and omits `libLLVM` and `libjulia-codegen` (~243 MB total across 28 frameworks, saving ~110 MB and halving build time). Set `IOS_CODEGEN=1` only for simulator development requiring the JIT. Both slices combined into an XCFramework must use the same `IOS_CODEGEN` value. |
+| `IOS_CODEGEN` | `0` | `Make.inc` / `build-xcframework.sh` | `0` builds support-only static LLVM and omits `libLLVM` and `libjulia-codegen` (~243 MB total across 29 frameworks, saving ~110 MB and halving build time). Set `IOS_CODEGEN=1` only for simulator development requiring the JIT. Both slices combined into an XCFramework must use the same `IOS_CODEGEN` value. |
 | `USE_GPL_LIBS` | `0` (when `IOS=1`) | `Make.inc` / `contrib/ios/Makefile` | Excludes GPL SuiteSparse components (`libcholmod`, `libklu_cholmod`, `librbio`, `libspqr`, `libumfpack`) for App Store compliance while keeping BSD-3/LGPL components (`amd`, `btf`, `camd`, `ccolamd`, `colamd`, `klu`, `ldl`). Set `USE_GPL_LIBS=1` for non-App-Store builds needing sparse factorizations. |
 | `IOS_STRIP_DEBUG` | `1` | `contrib/ios/Makefile` | Runs `strip -S` on each framework binary after `dsymutil` extracts its `.dSYM` bundle (preserving `LC_UUID` and dynamic symbols). Set `0` to keep DWARF inside the binaries. |
 | `IOS_ALLOW_RESOURCE_DYLIBS` | `0` | `build-xcframework.sh` | By default, packaging fails if any loose `.dylib`/`.so` is found under `julia-runtime-resources/`. Set `1` to override during development. |
@@ -156,7 +156,7 @@ These affect an embedded iOS process at runtime (set before calling
 contrib/ios/build-xcframework.sh ./ios-out
 ```
 
-Produces `ios-out/xcframeworks/` (28 `.xcframework` bundles, `IOS_CODEGEN=0`,
+Produces `ios-out/xcframeworks/` (29 `.xcframework` bundles, `IOS_CODEGEN=0`,
 `USE_GPL_LIBS=0`), `ios-out/Package.swift`, and `ios-out/julia-runtime-resources/`.
 
 ### 2. Fast single-slice simulator build
@@ -218,7 +218,7 @@ make -C contrib/ios BUILDROOT=$PWD/build-ios-device \
 1. **Recommended (SwiftPM):** In Xcode, choose **File → Add Package
    Dependencies → Add Local…**, select `<output-dir>` (containing
    `Package.swift`), and link the **`Julia`** product to your app target. This
-   automatically embeds all 28+ frameworks and exposes both `import Julia` and
+   automatically embeds all 29+ frameworks and exposes both `import Julia` and
    `import JuliaInit`.
    - *Manual alternative:* Drag every `.xcframework` in
      `<output-dir>/xcframeworks/` into **Frameworks, Libraries, and Embedded
@@ -237,7 +237,7 @@ make -C contrib/ios BUILDROOT=$PWD/build-ios-device \
 |---|---|---|
 | Structural checks (Linux/macOS, seconds) | `contrib/ios/ci-checks.sh` (`--offline` to skip GitHub patch fetches) | Fork-local patches apply cleanly, `JLOptions` layout, iOS-only C/C++ compilation, workflow YAML/bash syntax, `sysimage-ios.mk` expansion (on macOS). |
 | Host stdlib patch tests | `./usr/bin/julia --startup-file=no contrib/ios/test-gzip-inflate.jl`<br>`./usr/bin/julia --startup-file=no contrib/ios/test-accelerate.jl` | Spawn-free gzip + zstd decompression vs subprocess `7z`/`zstd`; Accelerate ILP64 forwarding & numerics vs OpenBLAS. |
-| Simulator self-test | Build `contrib/ios/simulator-selftest.c` + `julia_ios_init.c` against `build-ios-sim/install/Frameworks` and run via `xcrun simctl spawn` | Interpreted Apple ARM64 `ccall` & static `@cfunction` trampolines (including Clang-verified ABI tests for `Float16`, `Int128`, `VecElement`/HVA, mixed stack packing, >512B `sret`, foreign pthread callbacks), `Downloads.download("file://...")`, `dlload.c` framework fallback, `Sys.CPU_NAME`, `SuiteSparse_jll` (no GPL), `Zlib_jll`/`Zstd_jll`, `LibGit2_jll` HTTPS/SSH, Accelerate ILP64, init defaults, and `--pkg-decompress` (in-process gzip/zstd/Tar without JIT). |
+| Simulator self-test | Build `contrib/ios/simulator-selftest.c` + `julia_ios_init.c` against `build-ios-sim/install/Frameworks` and run via `xcrun simctl spawn` | Interpreted Apple ARM64 `ccall` & static `@cfunction` trampolines (including Clang-verified ABI tests for `Float16`, `Int128`, `VecElement`/HVA, mixed stack packing, >512B `sret`, foreign pthread callbacks), `Downloads.download("file://...")`, `dlload.c` framework fallback, `Sys.CPU_NAME`, `SuiteSparse_jll` (no GPL), `Zlib_jll`/`Zstd_jll`, `GMP_jll`/`MPFR_jll`, `LibGit2_jll` HTTPS/SSH, Accelerate ILP64, init defaults, and `--pkg-decompress` (in-process gzip/zstd/Tar without JIT). |
 | Simulator Julia test suite | Build `contrib/ios/simulator-runtests.c` with `IOS_STAGE_TESTS=1` and run `runtests jit ...` or `ios interp ...` | Upstream Julia test sets under both JIT (Tier 1) and single-process `--compile=min` interpreter mode (Tier 2). |
 | Physical-device verification | Open [`contrib/ios/SmokeApp/`](SmokeApp/README.md) in Xcode and run on an iPhone/iPad | Real W^X enforcement, read-only app bundle, Jetsam `heap_size_hint`, A-series CPU detection, and on-device Accelerate timings. |
 | GitHub Actions CI | Run `.github/workflows/ios.yml` via Actions (**Run workflow** with `run_ios_sim` / `run_ios_build`) or include `[run-ios]` in a commit message / PR title | Full pipeline: `checks`, `macos-checks`, `host-build`, `ios-sim`, `ios-sim-nocodegen` (`IOS_CODEGEN=0`), and `ios-build`. |

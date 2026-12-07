@@ -434,7 +434,7 @@ package_runtime_resources
 # Emit a local Swift Package Manager manifest (`Package.swift`) wrapping every
 # produced `.xcframework` and `contrib/ios/julia_ios_init.{c,h}` as a `JuliaInit`
 # C target.  App targets can add `$OUTPUT_DIR` as a local Swift package and
-# link the single `Julia` product instead of manually embedding 28+ frameworks.
+# link the single `Julia` product instead of manually embedding 29+ frameworks.
 generate_swift_package() {
     local init_dir="$OUTPUT_DIR/Sources/JuliaInit"
     local pkg_swift="$OUTPUT_DIR/Package.swift"
