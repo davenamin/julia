@@ -16,8 +16,16 @@ name: iOS port
 #                stage that executes iOS-targeted code.
 #   ios-build    macOS, opt-in.  Same, for the device slice, which cannot be
 #                run here but is the artifact an app ships.
+#   ios-sim-nocodegen-suite
+#                macOS, opt-in with ios-sim.  Julia's own test suite against
+#                the IOS_CODEGEN=0 simulator build, split over a matrix of
+#                runners that each restore the one build ios-sim-nocodegen
+#                made, then merged by ios-sim-nocodegen-report into one job
+#                summary.  Every test in the default selection is run and
+#                accounted for; one that does not pass fails the run rather
+#                than being skipped.
 #
-# The two iOS stages cost hours, so they never run by default.  Opt in either
+# The iOS stages cost hours, so they never run by default.  Opt in either
 # from the Actions tab (Run workflow), or by putting `[run-ios]` in a commit
 # message -- the latter so an automation that can push but has no
 # `actions: write` token can still drive a build.
@@ -59,7 +67,7 @@ name: iOS port
 
 on:
   push:
-    branches: [claude/ios-runtime-1.13]
+    branches: [claude/ios-runtime-1.13, ios-port-rebase-1.13.5]
     paths-ignore: ['doc/**', '**/*.md']
   pull_request:
     branches: [claude/ios-runtime-1.13]
@@ -697,7 +705,10 @@ jobs:
   # End-to-end verification of the default non-codegen build (IOS_CODEGEN=0) on
   # the simulator: builds the simulator slice with minimal LLVM and no
   # libjulia-codegen, then boots the simulator and runs both default-mode
-  # selftest (verifying automatic interpreter fallback) and Tier 2.
+  # selftest (verifying automatic interpreter fallback) and Tier 2.  It is
+  # also the one build ios-sim-nocodegen-suite runs the full test suite
+  # against, so it lists and partitions that suite and publishes what the
+  # shards need.
   ios-sim-nocodegen:
     name: iOS simulator build + run (IOS_CODEGEN=0)
     needs: host-build
@@ -707,6 +718,14 @@ jobs:
       contains(github.event.head_commit.message, '[run-ios]')
     runs-on: macos-latest
     timeout-minutes: 360
+    outputs:
+      # A JSON list of shard numbers, empty unless the suite was published.
+      shards: ${{ steps.published.outputs.shards }}
+    env:
+      # How many runners the full test suite is split over.  They run
+      # concurrently up to the account's macOS runner limit and queue beyond
+      # it, so more shards shorten the run only while runners are free.
+      IOS_TEST_SHARDS: 8
     steps:
       - uses: actions/checkout@v4
 
@@ -841,6 +860,62 @@ jobs:
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
 
+      # The selection is choosetests' default -- what `make test` runs, which
+      # leaves out Pkg and LibGit2/online -- computed inside the simulator by
+      # the driver that will run it, since choosetests consults the network
+      # and the staged stdlib tree.  One seed for every shard, so a failure
+      # reproduces from the summary.  Done before the self-tests below so
+      # that a self-test failure still leaves the shards their run: they are
+      # the broader signal of the two.
+      - name: List and partition the full test suite
+        id: suite
+        run: |
+          mkdir -p testsuite
+          python3 contrib/ios/ci-testsuite.py list \
+              --harness "$PWD/iostests" \
+              --framework "$PWD/build-ios-sim/install/Frameworks/Julia.framework" \
+              --resources "$PWD/ios-out/julia-runtime-resources" \
+              --depot-root "$RUNNER_TEMP/depots" \
+              --out testsuite/tests.txt
+          python3 -c 'import secrets; print(secrets.randbits(128))' > testsuite/seed
+          # Balances on durations from an earlier run when the tree has them
+          # (the report job publishes the file), and by count otherwise.
+          python3 contrib/ios/ci-testsuite.py partition \
+              --tests testsuite/tests.txt --shards "$IOS_TEST_SHARDS" \
+              --durations contrib/ios/testsuite-durations.tsv --out-dir testsuite
+
+      # Everything a shard runs, and nothing it would rebuild: the frameworks,
+      # the staged resources (test tree included), and the harness binary,
+      # whose rpath names build-ios-sim/install/Frameworks by absolute path --
+      # the same path on every runner, since each checks out to the same
+      # workspace.  Tarred for the reason host-usr is.
+      - name: Package the build for the test-suite shards
+        run: |
+          tar -czf "$RUNNER_TEMP/ios-sim-nocodegen-suite.tar.gz" \
+              build-ios-sim/install/Frameworks ios-out/julia-runtime-resources \
+              iostests testsuite
+          ls -lh "$RUNNER_TEMP/ios-sim-nocodegen-suite.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-sim-nocodegen-suite
+          path: ${{ runner.temp }}/ios-sim-nocodegen-suite.tar.gz
+          compression-level: 0
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-sim-nocodegen-testlist
+          path: testsuite
+          retention-days: 14
+      # The job output the shards key on, set only once both artifacts are up:
+      # a shard that starts must find something to download.
+      - name: Publish the shard list
+        id: published
+        env:
+          SHARDS: ${{ steps.suite.outputs.shards }}
+        run: |
+          test -n "$SHARDS" || { echo "::error::partition reported no shards"; exit 1; }
+          echo "shards=$SHARDS" >> "$GITHUB_OUTPUT"
+
       - name: Run default-mode self-test (no libjulia-codegen / libLLVM)
         run: |
           xcrun simctl spawn "$SIM_UDID" "$PWD/selftest" --default-mode \
@@ -874,6 +949,137 @@ jobs:
       - name: Shut down the simulator
         if: always()
         run: xcrun simctl shutdown "${SIM_UDID:-booted}" || true
+
+  # Julia's test suite against the IOS_CODEGEN=0 build, one shard per runner.
+  # Tier 2 above runs a handful of test sets to show the driver works; this
+  # runs the whole default selection to show what the port gets wrong.
+  #
+  # Each test set gets its own simulator process (see
+  # contrib/ios/ci-testsuite.py), so a crash, an `exit` or a hang costs that
+  # set alone and every other result still arrives.  That costs a few seconds
+  # of start-up per set and buys the isolation upstream's runner gets from
+  # discarding worker processes.  Two run at once: these runners have three
+  # cores and 7 GB, and interpreted test sets are memory-hungry.
+  #
+  # Nothing is skipped to keep this green.  A set that fails, errors,
+  # crashes, outlives its time limit, or never starts because the shard ran
+  # out of time fails its shard, and ios-sim-nocodegen-report lists it.
+  #
+  # Runs once the suite is published, whether or not the self-tests after
+  # that point passed.
+  ios-sim-nocodegen-suite:
+    name: "Julia test suite, IOS_CODEGEN=0 simulator (shard ${{ matrix.shard }})"
+    needs: ios-sim-nocodegen
+    if: ${{ !cancelled() && needs.ios-sim-nocodegen.outputs.shards != '' }}
+    runs-on: macos-latest
+    timeout-minutes: 360
+    strategy:
+      # One shard's failures say nothing about the others' tests.
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.ios-sim-nocodegen.outputs.shards) }}
+    env:
+      IOS_TEST_JOBS: 2
+      # A hung test set is killed at this point and reported as a timeout.
+      IOS_TEST_TIMEOUT_MINUTES: 60
+      # No test set starts past this point, and every one still running is
+      # cut off by it, so results upload inside the job's 6-hour limit.
+      IOS_TEST_BUDGET_MINUTES: 330
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: contrib/ios
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-sim-nocodegen-suite
+          path: ${{ runner.temp }}
+      - name: Restore the build
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          tar -xzf "$RUNNER_TEMP/ios-sim-nocodegen-suite.tar.gz"
+          rm -f "$RUNNER_TEMP/ios-sim-nocodegen-suite.tar.gz"
+          file iostests
+          echo "shard $SHARD: $(grep -c . "testsuite/shard-$SHARD.txt") test sets, seed $(cat testsuite/seed)"
+
+      - name: Boot a simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for r,v in d.items() if 'iOS' in r for x in v if x.get('isAvailable')))")
+          echo "using simulator $udid"
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+
+      - name: Run the shard
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          python3 contrib/ios/ci-testsuite.py run \
+              --shard "$SHARD" --shard-file "testsuite/shard-$SHARD.txt" \
+              --harness "$PWD/iostests" \
+              --framework "$PWD/build-ios-sim/install/Frameworks/Julia.framework" \
+              --resources "$PWD/ios-out/julia-runtime-resources" \
+              --depot-root "$RUNNER_TEMP/depots" \
+              --out-dir "$RUNNER_TEMP/results/shard-$SHARD" \
+              --seed "$(cat testsuite/seed)" \
+              --jobs "$IOS_TEST_JOBS" \
+              --timeout-minutes "$IOS_TEST_TIMEOUT_MINUTES" \
+              --budget-minutes "$IOS_TEST_BUDGET_MINUTES"
+
+      - name: Shut down the simulator
+        if: always()
+        run: xcrun simctl shutdown "${SIM_UDID:-booted}" || true
+
+      # Results and every test set's full log, whatever happened above.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-sim-nocodegen-results-${{ matrix.shard }}
+          path: ${{ runner.temp }}/results
+          if-no-files-found: warn
+          retention-days: 14
+
+  # One summary for the whole suite, and the check that every listed test came
+  # back with a result: a shard that died or was cancelled leaves its tests
+  # `lost`, which fails here even if every shard that finished was green.
+  ios-sim-nocodegen-report:
+    name: Julia test suite report (IOS_CODEGEN=0 simulator)
+    needs: [ios-sim-nocodegen, ios-sim-nocodegen-suite]
+    if: ${{ !cancelled() && needs.ios-sim-nocodegen.outputs.shards != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: contrib/ios
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-sim-nocodegen-testlist
+          path: testsuite
+      # Tolerated so that no results at all still reaches the report, which
+      # then counts every test as lost.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: ios-sim-nocodegen-results-*
+          path: results
+          merge-multiple: true
+      - name: Summarize
+        run: |
+          python3 contrib/ios/ci-testsuite.py report \
+              --tests testsuite/tests.txt --list-dir testsuite \
+              --results-dir results --durations-out testsuite-durations.tsv \
+              --title "Julia test suite, IOS_CODEGEN=0 simulator (interpreter)"
+      # Commit this as contrib/ios/testsuite-durations.tsv to balance the
+      # shards of later runs on what this one measured.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-sim-nocodegen-durations
+          path: testsuite-durations.tsv
+          if-no-files-found: ignore
+          retention-days: 14
 
   ios-build:
     name: iOS device cross-build

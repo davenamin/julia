@@ -60,6 +60,16 @@ for s in contrib/ios/*.sh deps/tools/objconv-fix-alignment.sh; do
     [[ -f "$s" ]] || continue
     if bash -n "$s" 2>/dev/null; then pass "$s parses"; else fail "$s has a syntax error"; bash -n "$s"; fi
 done
+for s in contrib/ios/*.py; do
+    [[ -f "$s" ]] || continue
+    if ! command -v python3 >/dev/null 2>&1; then skip "$s syntax (needs python3)"; continue; fi
+    if python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$s" 2>/dev/null; then
+        pass "$s parses"
+    else
+        fail "$s has a syntax error"
+        python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$s"
+    fi
+done
 
 # ---------------------------------------------------------------------------
 section "jl_options layout"
@@ -373,18 +383,26 @@ for name, job in jobs.items():
         if n not in jobs:
             bad.append("%s needs unknown job %r" % (name, n))
 # Every artifact downloaded must be uploaded by some job, or the consumer
-# blocks forever waiting for something nothing produces.
+# blocks forever waiting for something nothing produces.  A matrix job names
+# its uploads with an expression, so `${{ ... }}` matches anything, and a
+# download by `pattern` must match at least one upload.
+import fnmatch, re
+def as_glob(name):
+    return re.sub(r"\$\{\{[^}]*\}\}", "*", str(name))
 produced = set()
 for job in jobs.values():
     for s in job["steps"]:
         if str(s.get("uses", "")).startswith("actions/upload-artifact"):
-            produced.add(s.get("with", {}).get("name"))
+            produced.add(as_glob(s.get("with", {}).get("name")))
 for name, job in jobs.items():
     for s in job["steps"]:
         if str(s.get("uses", "")).startswith("actions/download-artifact"):
-            a = s.get("with", {}).get("name")
-            if a not in produced:
-                bad.append("%s downloads artifact %r that nothing uploads" % (name, a))
+            w = s.get("with", {})
+            if "pattern" in w:
+                if not any(fnmatch.fnmatchcase(p, w["pattern"]) for p in produced):
+                    bad.append("%s downloads pattern %r that no upload matches" % (name, w["pattern"]))
+            elif w.get("name") not in produced:
+                bad.append("%s downloads artifact %r that nothing uploads" % (name, w.get("name")))
 
 # The tier steps name test sets for test/choosetests.jl, which errors on a
 # name it cannot resolve.  A typo there costs a full dependency build, a
@@ -483,6 +501,41 @@ for drv in $(sed -n 's/.*driver_file = "\([A-Za-z0-9_.-]*\)".*/\1/p' \
         fail "simulator-runtests.c names driver '$drv' that nothing provides at <resources>/test/$drv"
     fi
 done
+
+# ci-testsuite.py reads two things other files print: the driver's per-test
+# result line and choosetests' `--help-list` header.  A format change on
+# either side reads as every test crashing, or as an empty selection, and
+# only after a full build -- so render the driver's format here and parse it.
+if command -v python3 >/dev/null 2>&1; then
+    if out=$(python3 -B - <<'SUITEPY' 2>&1
+import importlib.util, re, sys
+spec = importlib.util.spec_from_file_location("ci_testsuite", "contrib/ios/ci-testsuite.py")
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+bad = []
+fmt = re.search(r'@printf\("(ios_runtests: result[^"]*)"', open("contrib/ios/ios_runtests.jl").read())
+if not fmt:
+    bad.append("ios_runtests.jl prints no `ios_runtests: result` line")
+else:
+    line = fmt.group(1).encode().decode("unicode_escape") % ("LinearAlgebra/dense", "fail", 12.5, 10, 2, 1, 3)
+    r = m.RESULT_RE.search(line)
+    if not r or (r["name"], r["status"], r["fails"], r["broken"]) != ("LinearAlgebra/dense", "fail", "2", "3"):
+        bad.append("ci-testsuite.py cannot parse the driver's result line %r" % line)
+if 'print("Tests enabled to run:")' not in open("test/choosetests.jl").read():
+    bad.append("test/choosetests.jl no longer prints the `Tests enabled to run:` header ci-testsuite.py parses")
+if m.parse_help_list("x\nTests enabled to run:\n  a\n  b/c\n\nTests skipped:\n  d\n") != ["a", "b/c"]:
+    bad.append("ci-testsuite.py misparses a --help-list listing")
+print("\n".join(bad))
+SUITEPY
+    ) && [[ -z "$out" ]]; then
+        pass "ci-testsuite.py parses the driver's result line and choosetests' listing"
+    else
+        fail "ci-testsuite.py disagrees with the output it parses"
+        printf '%s\n' "$out" | sed 's/^/      /'
+    fi
+else
+    skip "ci-testsuite.py format checks (needs python3)"
+fi
 
 # ---------------------------------------------------------------------------
 section "fork-local patches apply to their pinned sources"
