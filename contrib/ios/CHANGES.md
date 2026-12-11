@@ -69,6 +69,7 @@ Almost every change is conditional on `IOS=1` in the build or on the
 | `contrib/ios/ci-checks.sh` | Structural checks that need no build; see [Testing](#testing). |
 | `contrib/ios/simulator-selftest.c` | Command-line embedder run in the simulator; exercises interpreted foreign calls, BLAS/LAPACK, SuiteSparse_jll (no GPL), Zlib/Zstd, LibGit2_jll HTTPS/SSH, and Pkg in-process decompression. |
 | `contrib/ios/simulator-runtests.c`, `ios_runtests.jl` | Run Julia's own test suite in the simulator. |
+| `contrib/ios/ci-testsuite.py` | Lists, shards, runs (one simulator process per test set) and reports Julia's test suite for CI. |
 | `contrib/ios/SmokeApp/` | Minimal SwiftUI + XCTest physical-device smoke test app verifying W^X, read-only bundle, Jetsam heap hint, CPU detection, Accelerate, and stdlibs on real hardware. |
 | `contrib/ios/test-gzip-inflate.jl`, `test-accelerate.jl` | Host-side tests of the two stdlib patches. |
 | `.github/workflows/ios.yml` | CI. |
@@ -329,8 +330,16 @@ because the expensive pieces are shared:
    default `IOS_CODEGEN=0` (minimal LLVM, no `libjulia-codegen` or `libLLVM`),
    verifies the outputs (`Package.swift`, `libgit2` OpenSSL + SecTrust, no
    GPL/codegen frameworks), and runs default-mode `simulator-selftest`,
-   no-JIT/no-codegen `--pkg-decompress`, and Tier 2 in the simulator.
-5. **`ios-build`** builds the device slice with the default `IOS_CODEGEN=0`
+   no-JIT/no-codegen `--pkg-decompress`, and Tier 2 in the simulator.  It
+   also lists the full default test selection inside the simulator, splits
+   it into shards, and publishes the build for them.
+5. **`ios-sim-nocodegen-suite`** runs Julia's test suite against that one
+   build, one shard per runner and one simulator process per test set, so a
+   crash or hang costs only that set.  **`ios-sim-nocodegen-report`** merges
+   the shards into one job summary.  Nothing is skipped: a set that fails,
+   errors, crashes, times out, or never starts because its shard ran out of
+   time fails the run and is listed.
+6. **`ios-build`** builds the device slice with the default `IOS_CODEGEN=0`
    and verifies the artifacts (arm64 `IOS` platform, `Package.swift`, `libgit2`
    OpenSSL + SecTrust, no GPL SuiteSparse, no `libjulia-codegen`/`libLLVM`).
 
@@ -363,14 +372,17 @@ carries `test/` only when built with `IOS_STAGE_TESTS=1`.  Two drivers:
 - **`ios`** — `ios_runtests.jl`: one process, every test set in sequence, no
   `Distributed`, under `--compile=min`.  This is the only shape a device
   could run, and it puts every `ccall` in the selected tests through the
-  interpreter.  Interpreted tests are orders of magnitude slower, so its
-  selection is small.  It reuses `choosetests.jl` for selection and mirrors
+  interpreter.  The tier steps keep its selection small; the sharded suite
+  runs the whole default selection through it, one test set per process.  It
+  reuses `choosetests.jl` for selection and mirrors
   `testdefs.jl`'s per-test isolation; where upstream discards a worker
   process after each test set, this driver restores `DEPOT_PATH`,
   `LOAD_PATH`, `ENV` and the active project itself.
 
 Test sets that need a subprocess (`spawn`, `cmdlineargs`, `precompile`, most
-of `loading`) cannot run on iOS and are not part of either selection.
+of `loading`) cannot run on iOS.  The tier steps leave them out; the sharded
+suite runs them anyway and reports their failures, so the list of what does
+not work stays visible rather than implied.
 
 ## Known limitations
 

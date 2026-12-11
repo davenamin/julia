@@ -61,10 +61,26 @@ function ios_restore_env!(orig::Dict{String,String})
     return
 end
 
+# One machine-readable line per test set, for contrib/ios/ci-testsuite.py.  It
+# runs each test set in a process of its own and has to tell a set that
+# failed from one whose process died before saying anything.  Tab-separated,
+# because test names contain `/`.
+function ios_report(name, status, elapsed, (passes, fails, errors, broken))
+    @printf("ios_runtests: result\t%s\t%s\t%.2f\t%d\t%d\t%d\t%d\n",
+            name, status, elapsed, passes, fails, errors, broken)
+end
+
+function ios_counts(ts::Test.AbstractTestSet)
+    tc = Test.get_test_counts(ts)
+    return (tc.passes + tc.cumulative_passes, tc.fails + tc.cumulative_fails,
+            tc.errors + tc.cumulative_errors, tc.broken + tc.cumulative_broken)
+end
+
 function ios_runtest(name::AbstractString, seed::UInt128)
     path = test_path(name) * ".jl"
     if !isfile(path)
         @printf("%-28s  MISSING (%s)\n", name, path)
+        ios_report(name, "missing", 0.0, (0, 0, 0, 0))
         return (; ok = false, elapsed = 0.0)
     end
 
@@ -113,6 +129,7 @@ function ios_runtest(name::AbstractString, seed::UInt128)
 
     if res isa Test.AbstractTestSet
         @printf("%-28s  ok      %8.2fs\n", name, elapsed)
+        ios_report(name, "pass", elapsed, ios_counts(res))
         return (; ok = true, elapsed)
     end
     # `@testset` throws once its body has finished and something did not pass;
@@ -122,10 +139,12 @@ function ios_runtest(name::AbstractString, seed::UInt128)
         @printf("%-28s  FAIL    %8.2fs  (%d fail, %d error, %d broken of %d)\n",
                 name, elapsed, ex.fail, ex.error, ex.broken,
                 ex.pass + ex.fail + ex.error + ex.broken)
+        ios_report(name, "fail", elapsed, (ex.pass, ex.fail, ex.error, ex.broken))
     else
         @printf("%-28s  ERROR   %8.2fs\n", name, elapsed)
         showerror(stdout, ex, bt)
         println(stdout)
+        ios_report(name, "error", elapsed, (0, 0, 0, 0))
     end
     return (; ok = false, elapsed)
 end

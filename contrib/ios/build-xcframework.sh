@@ -311,11 +311,29 @@ package_runtime_resources() {
     # test, <resources>/Compiler/test/... for a Compiler test, and
     # <stdlib>/<Pkg>/test/... for a stdlib one (that last is already here,
     # since the stdlib copy above brings each stdlib's test/ with it).
+    #
+    # Two more copies make this the tree the tests expect, not just the one
+    # the drivers read:
+    #
+    #   share/julia/test   Where every Julia build, in-tree or installed,
+    #                      keeps the suite.  Stdlib tests load shared helpers
+    #                      from Sys.BINDIR/../share/julia/test (testhelpers/,
+    #                      for one), and BINDIR is <resources>/bin here.  A
+    #                      copy, not a link: this tree may be copied into an
+    #                      app bundle, which rejects symlinks.
+    #   Compiler/          The whole package, not only its test/:
+    #                      compiler_extras activates Compiler/extras, whose
+    #                      manifest names the Compiler package at "../..".
+    #                      Not on the load path, so Compiler's own tests still
+    #                      exercise the compiler they would otherwise.
     if [[ "${IOS_STAGE_TESTS:-0}" == "1" ]]; then
         cp -RL "$JULIA_SRC/test" "$out/test"
         cp "$SCRIPT_DIR/ios_runtests.jl" "$out/test/ios_runtests.jl"
+        cp -RL "$JULIA_SRC/test" "$out/share/julia/test"
         mkdir -p "$out/Compiler"
-        cp -RL "$JULIA_SRC/Compiler/test" "$out/Compiler/test"
+        for part in Project.toml src test extras; do
+            cp -RL "$JULIA_SRC/Compiler/$part" "$out/Compiler/$part"
+        done
         echo "    staged the test suite (IOS_STAGE_TESTS=1)"
     fi
 
