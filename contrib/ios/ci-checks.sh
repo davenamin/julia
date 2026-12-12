@@ -245,7 +245,8 @@ fi
 # counts and wrong types.  `_OS_IOS_` is reachable only on Apple platforms --
 # support/platform.h defines it inside the Darwin branch -- but defining it
 # directly compiles the iOS regions anywhere: the three headers a build would
-# generate are stubbed, and no iOS SDK is involved.
+# generate are stubbed, as is the one SDK header those regions include, and
+# no iOS SDK is involved.
 #
 # Each file is compiled twice.  A src/ file that fails even without
 # `_OS_IOS_` is one this environment cannot build at all -- processor_arm.cpp
@@ -271,6 +272,11 @@ else
           | sed -E 's/.*YY\(([^,]+), .*\).*/#define jl_\1 (const_globals.jl\1)/g'
     } > "$gendir/jl_data_globals_defs.inc"
     : > "$gendir/uprobes.h.gen"
+    # The one SDK header an `_OS_IOS_` region includes, with the iOS SDK's
+    # declarations, so the calls into it are still type-checked.
+    { echo "extern char ***_NSGetArgv(void);"; echo "extern int *_NSGetArgc(void);"
+      echo "extern char ***_NSGetEnviron(void);"; echo "extern char **_NSGetProgname(void);"
+    } > "$gendir/crt_externs.h"
 
     # clang makes an implicit declaration an error and gcc only warns, so ask
     # for the error: a renamed function is otherwise just a warning here.
