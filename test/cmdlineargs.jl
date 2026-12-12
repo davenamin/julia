@@ -441,6 +441,8 @@ let exename = `$(Base.julia_cmd()) --startup-file=no --color=no`
 
     # --procs
     @test readchomp(`$exename -q -p 2 -e "println(nworkers())"`) == "2"
+    # with Distributed loaded from source, its functions are newer than the caller
+    @test readchomp(`$exename -q --compiled-modules=no --depwarn=error -p 1 -e "println(nworkers())"`) == "1"
     @test errors_not_signals(`$exename -p 0`)
     let p = run(`$exename --procs=1.0`, wait=false)
         wait(p)
