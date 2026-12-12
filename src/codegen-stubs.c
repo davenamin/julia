@@ -53,6 +53,10 @@ JL_DLLEXPORT int jl_compile_codeinst_fallback(jl_code_instance_t *unspec)
 
 JL_DLLEXPORT void jl_emit_codeinst_to_jit_fallback(jl_code_instance_t *codeinst, jl_code_info_t *src)
 {
+    // new_opaque_closure passes no source to ask for an OpaqueClosure wrapper,
+    // which only codegen can make; the closure is interpreted without one.
+    if (src == NULL)
+        return;
     jl_value_t *inferred = jl_atomic_load_relaxed(&codeinst->inferred);
     if (jl_is_code_info(inferred))
         return;

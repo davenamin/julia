@@ -281,6 +281,11 @@ merge has to look at even if it never builds for iOS:
 
 - `--target`, an added command-line option and `JLOptions` field.
 - The `gf.c` world check.
+- `codegen-stubs.c`'s `jl_emit_codeinst_to_jit` fallback returns when given
+  no source, which is how `new_opaque_closure` asks for an OpaqueClosure
+  wrapper.  It dereferenced the missing source, so any build without
+  `libjulia-codegen` segfaulted making a compiled opaque closure; the closure
+  is now interpreted instead.
 - The `julia.h` include form.
 - The `deps/libsuitesparse.mk` `USE_GPL_LIBS=0` project subset and
   `$(build_shlibdir)` cleanup fix.
