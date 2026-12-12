@@ -293,6 +293,15 @@ merge has to look at even if it never builds for iOS:
   wrapper.  It dereferenced the missing source, so any build without
   `libjulia-codegen` segfaulted making a compiled opaque closure; the closure
   is now interpreted instead.
+- `codegen-stubs.c`'s `jl_register_fptrs` and `jl_getFunctionInfo` fallbacks
+  keep each image's function table and name a native frame from it: the
+  method whose body starts closest below the address, with its file and the
+  line it is defined on, and its CodeInstance.  jlcall wrappers and code no
+  method owns stay C frames, and addresses outside an image are named by
+  `dladdr`.  Without codegen there is no debug-info reader, and these
+  fallbacks did nothing, so every frame of compiled image code (`error`,
+  say) was dropped from backtraces and Profile output, and crash reports
+  printed no native frames at all.
 - Lowering (`ast.scm`, `jlfrontend.scm`) keeps a generated function body's
   gensyms clear of its argument names.  Gensyms are reused from one top-level
   expression to the next, and an unnamed argument of a method with optional
