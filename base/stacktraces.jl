@@ -132,11 +132,13 @@ function lookup(ip::Base.InterpreterIP)
         return [StackFrame(top_level_scope_sym, empty_sym, 0, nothing, false, false, 0)]
     end
     # prepare approximate code info
+    # the frame's own `linfo`; a CodeInfo there would make it print as top-level code
     if code isa MethodInstance && (meth = code.def; meth isa Method)
         func = meth.name
         file = meth.file
         line = meth.line
         codeinfo = meth.source
+        linfo = code
     else
         func = top_level_scope_sym
         file = empty_sym
@@ -147,6 +149,7 @@ function lookup(ip::Base.InterpreterIP)
             if isa(def, Core.ABIOverride)
                 def = def.def
             end
+            linfo = def
             if isa(def, MethodInstance)
                 let meth = def.def
                     if isa(meth, Method)
@@ -158,6 +161,7 @@ function lookup(ip::Base.InterpreterIP)
             end
         else
             codeinfo = code::CodeInfo
+            linfo = codeinfo
         end
     end
     def = (code isa CodeInfo ? StackTraces : code) # Module just used as a token for top-level code
@@ -176,7 +180,7 @@ function lookup(ip::Base.InterpreterIP)
             def_local = lno.method
             def_local isa Union{Method,Core.CodeInstance,MethodInstance} || (def_local = nothing)
         else
-            def_local = codeinfo
+            def_local = linfo
         end
         res[i] = StackFrame(IRShow.normalize_method_name(lno.method), lno.file, lno.line,
             def_local, false, inlined, 0)
