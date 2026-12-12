@@ -723,9 +723,14 @@ jobs:
       shards: ${{ steps.published.outputs.shards }}
     env:
       # How many runners the full test suite is split over.  They run
-      # concurrently up to the account's macOS runner limit and queue beyond
-      # it, so more shards shorten the run only while runners are free.
-      IOS_TEST_SHARDS: 8
+      # concurrently up to the account's macOS runner limit (five here) and
+      # queue beyond it, so more shards shorten the run only while runners are
+      # free.  The simulator and device builds hold two of those five while
+      # the shards start, and a shard left queued for hours can be dropped
+      # unrun ("not acquired by Runner of type hosted even after multiple
+      # attempts"), as three of eight were.  Four all start within the device
+      # build's time.
+      IOS_TEST_SHARDS: 4
     steps:
       - uses: actions/checkout@v4
 
