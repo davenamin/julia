@@ -309,6 +309,13 @@ merge has to look at even if it never builds for iOS:
   and the pointer its `ccall` is passed was boxed between the two readings,
   so every `@allocated` came out 16 bytes high (`intfuncs`' check that
   `exponent(::BigInt)` does not allocate failed on that alone).
+- The interpreter runs an opaque closure built from optimized IR
+  (`OpaqueClosure(::IRCode)`, or from a typed `CodeInfo`) where nothing is
+  compiled.  Such a closure's method has no source, only the optimized code
+  in its one specialization, and `jl_compile_method_internal` went looking
+  for a generator it does not have and segfaulted: stock Julia does the same
+  under `--compile=min`.  Now that code instance is marked to run in the
+  interpreter, which `jl_interpret_opaque_closure` already could.
 - Lowering (`ast.scm`, `jlfrontend.scm`) keeps a generated function body's
   gensyms clear of its argument names.  Gensyms are reused from one top-level
   expression to the next, and an unnamed argument of a method with optional
