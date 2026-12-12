@@ -324,6 +324,13 @@ merge has to look at even if it never builds for iOS:
   of an access before the binding's definition world, and failed outright
   under `--depwarn=error`, so no Distributed worker could start.  Stock Julia
   fails the same way with `--compiled-modules=no --depwarn=error -p 1`.
+- A julia without codegen (`IOS_CODEGEN=0`, or stock run with
+  `JULIA_LOAD_CODEGEN_LIB=0`) takes `--pkgimages=yes`, the default, as
+  `--pkgimages=existing` (`src/init.c`): it loads package images but makes
+  `.ji` caches, having no codegen to write the native code of an image.
+  `Base.compilecache` asked for an image, and the process compiling it died
+  writing the object file (`jl_create_native_fallback: not available`), so
+  no package could be precompiled; tests that make a cache all failed.
 - Lowering (`ast.scm`, `jlfrontend.scm`) keeps a generated function body's
   gensyms clear of its argument names.  Gensyms are reused from one top-level
   expression to the next, and an unnamed argument of a method with optional

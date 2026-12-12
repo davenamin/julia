@@ -1240,6 +1240,19 @@ precompile_test_harness("precompiletools") do dir
 end
 
 # `@cfunction` must be able to re-enter the interpreter as needed, even if codegen is not available
+# without codegen, a package cache is still made, as a .ji without native code
+precompile_test_harness("package cache without codegen") do dir
+    write(joinpath(dir, "NoCodegenCache.jl"), "module NoCodegenCache\nf(x) = x + 1\nend\n")
+    script = """
+        pushfirst!(LOAD_PATH, $(repr(dir))); pushfirst!(DEPOT_PATH, $(repr(dir)))
+        cachefile, ocachefile = Base.compilecache(Base.PkgId("NoCodegenCache"))
+        using NoCodegenCache
+        print(Base.JLOptions().use_pkgimages, " ", isfile(cachefile), " ", ocachefile, " ", NoCodegenCache.f(1))
+        """
+    cmd = addenv(`$(Base.julia_cmd()) --compile=min --startup-file=no -e $script`, "JULIA_LOAD_CODEGEN_LIB" => "0")
+    @test readchomp(cmd) == "2 true nothing 2"
+end
+
 precompile_test_harness("cfunction without codegen") do dir
     write(joinpath(dir, "CFunc61949A.jl"),
           """
