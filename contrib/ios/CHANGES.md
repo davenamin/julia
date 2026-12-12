@@ -302,6 +302,13 @@ merge has to look at even if it never builds for iOS:
   fallbacks did nothing, so every frame of compiled image code (`error`,
   say) was dropped from backtraces and Profile output, and crash reports
   printed no native frames at all.
+- `base/timing.jl` precompiles `gc_bytes(::RefValue{Int64})`, the reading
+  `@allocated` takes on each side of what it measures.  It inlines, so no
+  image compiled it; a JIT compiles it on first use, as it does any method
+  with a `ccall` even under `--compile=min`.  Without one it was interpreted,
+  and the pointer its `ccall` is passed was boxed between the two readings,
+  so every `@allocated` came out 16 bytes high (`intfuncs`' check that
+  `exponent(::BigInt)` does not allocate failed on that alone).
 - Lowering (`ast.scm`, `jlfrontend.scm`) keeps a generated function body's
   gensyms clear of its argument names.  Gensyms are reused from one top-level
   expression to the next, and an unnamed argument of a method with optional
