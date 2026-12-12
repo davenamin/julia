@@ -19,6 +19,10 @@
 #include "tracy/TracyC.h"
 #endif
 
+#ifdef _OS_IOS_
+#include <crt_externs.h>
+#endif
+
 #ifdef __cplusplus
 #include <cfenv>
 extern "C" {
@@ -88,9 +92,41 @@ JL_DLLEXPORT jl_value_t *jl_set_ARGS(int argc, char **argv)
     return (jl_value_t*)args;
 }
 
+#ifdef _OS_IOS_
+// An app embeds Julia and never runs jl_repl_entrypoint, which is where
+// libuv is otherwise handed the process arguments; without them libuv's
+// process-title calls fail with ENOBUFS (Sys.get_process_title).  libuv
+// writes a new title over the argv strings it was given, so hand it a
+// private copy rather than the app's own argv.  The copy lives as long as
+// the process, as libuv's own does.
+static void jl_ios_setup_args(void)
+{
+    int argc = *_NSGetArgc();
+    char **argv = *_NSGetArgv();
+    if (argc <= 0 || argv == NULL)
+        return;
+    size_t len = 0;
+    for (int i = 0; i < argc; i++)
+        len += strlen(argv[i]) + 1;
+    char **copy = (char**)malloc_s((argc + 1) * sizeof(char*) + len);
+    char *s = (char*)&copy[argc + 1];
+    for (int i = 0; i < argc; i++) {
+        size_t n = strlen(argv[i]) + 1;
+        memcpy(s, argv[i], n);
+        copy[i] = s;
+        s += n;
+    }
+    copy[argc] = NULL;
+    uv_setup_args(argc, copy);
+}
+#endif
+
 JL_DLLEXPORT void jl_init_with_image_handle(void *handle) {
     if (jl_is_initialized())
         return;
+#ifdef _OS_IOS_
+    jl_ios_setup_args();
+#endif
 
     const char *image_path = jl_pathname_for_handle(handle);
     jl_options.image_file = image_path;
@@ -121,6 +157,9 @@ JL_DLLEXPORT void jl_init_with_image_file(const char *julia_bindir,
 {
     if (jl_is_initialized())
         return;
+#ifdef _OS_IOS_
+    jl_ios_setup_args();
+#endif
     if (image_path != NULL)
         jl_options.image_file = image_path;
     else
