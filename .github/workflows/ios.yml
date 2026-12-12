@@ -1020,7 +1020,9 @@ jobs:
     env:
       IOS_TEST_JOBS: 2
       # A hung test set is killed at this point and reported as a timeout.
-      IOS_TEST_TIMEOUT_MINUTES: 60
+      # Interpreted, the slowest sets (rounding's BigFloat loops, say) run
+      # past an hour without hanging.
+      IOS_TEST_TIMEOUT_MINUTES: 150
       # No test set starts past this point, and every one still running is
       # cut off by it, so results upload inside the job's 6-hour limit.
       IOS_TEST_BUDGET_MINUTES: 330
