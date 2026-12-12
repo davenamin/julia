@@ -917,6 +917,7 @@ detected.
 """
 function detect_libgfortran_version()
     libgfortran_path = _get_libgfortran_path()
+    libgfortran_path === nothing && return nothing
     name, version = parse_dl_name_version(libgfortran_path, os())
     if version === nothing
         # Even though we complain about this, we allow it to continue in the hopes that
