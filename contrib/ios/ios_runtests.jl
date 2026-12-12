@@ -1,9 +1,10 @@
 # This file is a part of Julia. License is MIT: https://julialang.org/license
 
-# A single-process, Distributed-free driver for Julia's own test suite, meant
-# to run inside an iOS process.  contrib/ios/build-xcframework.sh copies it
-# next to test/runtests.jl in the staged runtime resources (IOS_STAGE_TESTS=1),
-# so `@__DIR__` is the test tree and the relative includes below resolve.
+# A single-process driver for Julia's own test suite, meant to run inside an
+# iOS process; it never starts a worker.  contrib/ios/build-xcframework.sh
+# copies it next to test/runtests.jl in the staged runtime resources
+# (IOS_STAGE_TESTS=1), so `@__DIR__` is the test tree and the relative
+# includes below resolve.
 #
 # Why not just use test/runtests.jl:
 #
@@ -162,6 +163,16 @@ const IOS_TEST_FAILURES = cd(@__DIR__) do
         @eval Main LinearAlgebra.BLAS.set_num_threads(1)
     catch ex
         @warn "could not pin BLAS to one thread" exception = ex
+    end
+
+    # Upstream's runtests.jl and every worker it starts have `using
+    # Distributed` in Main, and some tests call its exports from there (show.jl
+    # evaluates `remotecall_fetch(1, ...)` in Main).  Loading it starts no
+    # process: worker 1 is this one.
+    try
+        @eval Main using Distributed
+    catch ex
+        @warn "could not load Distributed into Main" exception = ex
     end
 
     @printf("ios_runtests: %d test set(s), seed 0x%s\n", length(tests), string(seed, base = 16))
