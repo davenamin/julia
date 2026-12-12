@@ -128,10 +128,12 @@ def harness_cmd(a, depot, args):
             a.resources, depot, "ios", "interp"] + list(args)
 
 
-# What the simulated process gets for PATH.  The simulator's own PATH names
-# only directories inside the runtime root, which hold no `cat`, `tee`, `sh` or
-# `curl`, and tests that run a system tool expect a Unix host's.  The process
-# is an ordinary host process, so the host's tools run from it.
+# Where the simulated process finds system tools.  The simulator's own PATH
+# names only directories inside the runtime root, which hold no `cat`, `tee`,
+# `sh` or `curl`, and tests that run a system tool expect a Unix host's.  The
+# process is an ordinary host process, so the host's tools run from it.  The
+# simulator sets PATH over a SIMCTL_CHILD_PATH, so these go under another name
+# and contrib/ios/ios_runtests.jl puts them in front of PATH.
 HOST_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 
 
@@ -141,7 +143,7 @@ def child_env(tmpdir=None):
     env = dict(os.environ)
     env.pop("CI", None)
     # `simctl spawn` passes SIMCTL_CHILD_<NAME> to the process as <NAME>.
-    env["SIMCTL_CHILD_PATH"] = HOST_PATH
+    env["SIMCTL_CHILD_IOS_HOST_PATH"] = HOST_PATH
     if tmpdir:
         # The simulator's TMPDIR is under the device's data directory, which
         # is long enough that a Unix socket made by tempname() exceeds the
