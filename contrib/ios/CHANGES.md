@@ -59,6 +59,7 @@ Almost every change is conditional on `IOS=1` in the build or on the
 | `stdlib/patches/Downloads-ios-precompile-guard.patch` | Guards `Downloads.jl`'s top-level precompile workload with `Base.generating_output()` so `using Pkg` / `using Downloads` avoids unnecessary load-time work when loaded from source. |
 | `stdlib/patches/Pkg-spawn-free-gzip.patch` | In-process gzip and zstd decompression for Pkg. |
 | `stdlib/patches/LinearAlgebra-ios-accelerate.patch` | Forwards Apple's Accelerate over OpenBLAS on iOS. |
+| `stdlib/patches/LinearAlgebra-lapack-min-workspace.patch` | Clamps every LAPACK workspace size queried by the wrappers to at least 1. |
 | `contrib/ios/README.md` | Build guide documenting all scripts, options, recipes, Xcode integration, and testing. |
 | `contrib/ios/Makefile` | Bundles each built library as its own framework, verifies load commands/platforms/exclusions, generates dSYMs, strips DWARF, and signs them. |
 | `contrib/ios/build-xcframework.sh` | Builds both slices, combines them into xcframeworks, stages `julia-runtime-resources/` (rejecting stray dylibs), and emits a local SwiftPM `Package.swift`. |
@@ -294,7 +295,10 @@ merge has to look at even if it never builds for iOS:
   allowing source loads without codegen; the Pkg in-process path exists
   everywhere and is selected by `Base.IOS` or `JULIA_PKG_NO_SUBPROCESS=1`;
   `BLAS.forward_accelerate!` and `BLAS.report` are defined everywhere and
-  called automatically only under `Base.IOS`.
+  called automatically only under `Base.IOS`; the LAPACK wrappers' workspace
+  sizes are clamped to at least 1 everywhere, which changes nothing against
+  the LAPACK Julia ships and makes empty problems work against Accelerate's
+  older one, whose `dsytrd` and others report 0 and then reject it.
 - Dependency build robustness: `deps/tools/jldownload` retries and removes a
   partial download; GMP is fetched from ftp.gnu.org before gmplib.org; the
   objconv alignment wrapper; host-compiler flags in `CC_FOR_BUILD`-style
