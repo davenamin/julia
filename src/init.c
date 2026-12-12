@@ -593,6 +593,13 @@ static NOINLINE void _finish_jl_init_(jl_image_buf_t sysimage, jl_ptls_t ptls, j
 
     jl_init_codegen();
 
+    // Without codegen no native code can be written, so a package image can
+    // be loaded but not made, which is what --pkgimages=existing means: a cache
+    // compiled here is a .ji file.  Asked for "yes", every process compiling
+    // a cache would die writing its object file.
+    if (jl_options.use_pkgimages == JL_OPTIONS_USE_PKGIMAGES_YES && jl_get_LLVM_VERSION() == 0)
+        jl_options.use_pkgimages = JL_OPTIONS_USE_PKGIMAGES_EXISTING;
+
     if (sysimage.kind != JL_IMAGE_KIND_NONE) {
         // Load the .ji or .so sysimage
         jl_restore_system_image(&parsed_image, sysimage);
