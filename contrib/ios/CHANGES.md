@@ -241,6 +241,12 @@ directory is separate from `deps/patches/` because the two namespaces overlap
   because `_dyld_atfork_*` locks are unavailable, avoid using Julia's
   sampling profiler concurrently with `dlopen` on iOS.)
 - `sys.c` — does not include `<sys/ptrace.h>`, which the iOS SDK lacks.
+- `jlapi.c` — `jl_init_with_image_file` and `jl_init_with_image_handle` hand
+  libuv a private copy of the process arguments (`_NSGetArgv`).  An app
+  never runs `jl_repl_entrypoint`, which is where libuv is otherwise given
+  them, and without them `Sys.get_process_title` fails with `ENOBUFS`.  libuv
+  writes a new title over the strings it holds, so they are not the app's
+  own `argv`.
 - `gf.c` — under `--compile=min`, a method's baked unspecialized code is used
   in preference to interpreting it; scan `unspecmi->cache` for an entry with
   `owner == jl_nothing` valid in the current world and propagate its
@@ -379,14 +385,16 @@ carries `test/` only when built with `IOS_STAGE_TESTS=1`.  Two drivers:
   set, so it is run once per test name.  Its value is fidelity: the staged
   tree is exercised by the runner upstream ships.
 - **`ios`** — `ios_runtests.jl`: one process, every test set in sequence, no
-  `Distributed`, under `--compile=min`.  This is the only shape a device
+  worker processes, under `--compile=min`.  This is the only shape a device
   could run, and it puts every `ccall` in the selected tests through the
   interpreter.  The tier steps keep its selection small; the sharded suite
   runs the whole default selection through it, one test set per process.  It
   reuses `choosetests.jl` for selection and mirrors
   `testdefs.jl`'s per-test isolation; where upstream discards a worker
   process after each test set, this driver restores `DEPOT_PATH`,
-  `LOAD_PATH`, `ENV` and the active project itself.
+  `LOAD_PATH`, `ENV` and the active project itself.  Like upstream's runner
+  and its workers, it has `using Distributed` in `Main`, which some tests
+  rely on; with no workers added, every `remotecall` runs in-process.
 
 Test sets that need a subprocess (`spawn`, `cmdlineargs`, `precompile`, most
 of `loading`) cannot run on a device.  The tier steps leave them out.  The
