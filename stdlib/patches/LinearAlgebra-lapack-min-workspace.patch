@@ -1,0 +1,703 @@
+Never hand LAPACK a workspace smaller than one element
+
+LinearAlgebra is an external stdlib, so this is a patch applied to the pinned
+checkout (see deps/tools/stdlib-external.mk) rather than an in-tree edit.
+
+The LAPACK wrappers size each workspace from the routine's own workspace
+query and pass that size straight back.  LAPACK 3.10 and later report at least
+1 for an empty problem, but earlier releases report 0 for some routines and
+then reject 0 as an illegal LWORK -- `dsytrd` among them, so `hessenberg` of a
+0x0 `Symmetric` throws "invalid argument #9 to LAPACK call".  The OpenBLAS
+Julia ships is new enough not to care; Apple's Accelerate, which iOS forwards
+over it (LinearAlgebra-ios-accelerate.patch), is not.  Every LAPACK routine
+accepts a workspace larger than its minimum, so clamping each queried size to
+at least 1 is correct against any LAPACK.
+
+--- a/src/lapack.jl
++++ b/src/lapack.jl
+@@ -340,7 +340,7 @@ for (gebrd, gelqf, geqlf, geqrf, geqp3, geqrt, geqrt3, gerqf, getrf, elty, relty
+                      work, lwork, info)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -371,7 +371,7 @@ for (gebrd, gelqf, geqlf, geqrf, geqp3, geqrt, geqrt3, gerqf, getrf, elty, relty
+                       m, n, A, lda, tau, work, lwork, info)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -402,7 +402,7 @@ for (gebrd, gelqf, geqlf, geqrf, geqp3, geqrt, geqrt3, gerqf, getrf, elty, relty
+                       m, n, A, lda, tau, work, lwork, info)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -456,7 +456,7 @@ for (gebrd, gelqf, geqlf, geqrf, geqp3, geqrt, geqrt3, gerqf, getrf, elty, relty
+                 end
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -888,7 +888,7 @@ for (tzrzf, ormrz, elty) in
+                     tau, work, lwork, info)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -930,7 +930,7 @@ for (tzrzf, ormrz, elty) in
+                     lwork, info, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -992,7 +992,7 @@ for (gels, gesv, getrs, getri, elty) in
+                       B, max(1,stride(B,2)), work, lwork, info, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -1085,7 +1085,7 @@ for (gels, gesv, getrs, getri, elty) in
+                       n, A, lda, ipiv, work, lwork, info)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -1356,9 +1356,9 @@ for (gelsd, gelsy, elty) in
+                       lwork, iwork, info)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+-                    resize!(iwork, iwork[1])
++                    resize!(iwork, max(BlasInt(1), iwork[1]))
+                 end
+             end
+             subsetrows(B, newB, n), rnk[]
+@@ -1402,7 +1402,7 @@ for (gelsd, gelsy, elty) in
+                     info)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(work[1])
++                    lwork = max(BlasInt(1), BlasInt(work[1]))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -1452,10 +1452,10 @@ for (gelsd, gelsy, elty, relty) in
+                       rwork, iwork, info)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+-                    resize!(rwork, BlasInt(rwork[1]))
+-                    resize!(iwork, iwork[1])
++                    resize!(rwork, max(BlasInt(1), BlasInt(rwork[1])))
++                    resize!(iwork, max(BlasInt(1), iwork[1]))
+                 end
+             end
+             subsetrows(B, newB, n), rnk[]
+@@ -1500,7 +1500,7 @@ for (gelsd, gelsy, elty, relty) in
+                     rwork, info)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -1573,7 +1573,7 @@ for (gglse, elty) in ((:dgglse_, :Float64),
+                       work, lwork, info)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -1648,7 +1648,7 @@ for (geev, gesvd, gesdd, ggsvd, elty, relty) in
+                 end
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -1718,7 +1718,7 @@ for (geev, gesvd, gesdd, ggsvd, elty, relty) in
+                     # http://icl.cs.utk.edu/lapack-forum/viewtopic.php?f=13&t=4587&p=11036&hilit=sgesdd#p11036
+                     # and
+                     # https://github.com/scipy/scipy/issues/5401
+-                    lwork = round(BlasInt, nextfloat(real(work[1])))
++                    lwork = max(BlasInt(1), round(BlasInt, nextfloat(real(work[1]))))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -1785,7 +1785,7 @@ for (geev, gesvd, gesdd, ggsvd, elty, relty) in
+                 end
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -1994,7 +1994,7 @@ for (f, elty) in ((:dggsvd3_, :Float64),
+                     1, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(work[1])
++                    lwork = max(BlasInt(1), BlasInt(work[1]))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -2057,7 +2057,7 @@ for (f, elty, relty) in ((:zggsvd3_, :ComplexF64, :Float64),
+                     info, 1, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(work[1])
++                    lwork = max(BlasInt(1), BlasInt(work[1]))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -2168,7 +2168,7 @@ for (geevx, ggev, ggev3, elty) in
+                        1, 1, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(work[1])
++                    lwork = max(BlasInt(1), BlasInt(work[1]))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -2232,7 +2232,7 @@ for (geevx, ggev, ggev3, elty) in
+                     info, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(work[1])
++                    lwork = max(BlasInt(1), BlasInt(work[1]))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -2296,7 +2296,7 @@ for (geevx, ggev, ggev3, elty) in
+                     info, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(work[1])
++                    lwork = max(BlasInt(1), BlasInt(work[1]))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -2382,7 +2382,7 @@ for (geevx, ggev, ggev3, elty, relty) in
+                        rwork, info, 1, 1, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(work[1])
++                    lwork = max(BlasInt(1), BlasInt(work[1]))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -2447,7 +2447,7 @@ for (geevx, ggev, ggev3, elty, relty) in
+                     info, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(work[1])
++                    lwork = max(BlasInt(1), BlasInt(work[1]))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -2512,7 +2512,7 @@ for (geevx, ggev, ggev3, elty, relty) in
+                     info, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(work[1])
++                    lwork = max(BlasInt(1), BlasInt(work[1]))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -2794,7 +2794,7 @@ for (orglq, orgqr, orgql, orgrq, ormlq, ormqr, ormql, ormrq, gemqrt, elty) in
+                       m, n, k, A, max(1,stride(A,2)), tau, work, lwork, info)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -2830,7 +2830,7 @@ for (orglq, orgqr, orgql, orgrq, ormlq, ormqr, ormql, ormrq, gemqrt, elty) in
+                       info)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -2866,7 +2866,7 @@ for (orglq, orgqr, orgql, orgrq, ormlq, ormqr, ormql, ormrq, gemqrt, elty) in
+                       info)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -2904,7 +2904,7 @@ for (orglq, orgqr, orgql, orgrq, ormlq, ormqr, ormql, ormrq, gemqrt, elty) in
+                       info)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -2951,7 +2951,7 @@ for (orglq, orgqr, orgql, orgrq, ormlq, ormqr, ormql, ormrq, gemqrt, elty) in
+                       C, max(1,stride(C,2)), work, lwork, info, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -3001,7 +3001,7 @@ for (orglq, orgqr, orgql, orgrq, ormlq, ormqr, ormql, ormrq, gemqrt, elty) in
+                       info, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -3051,7 +3051,7 @@ for (orglq, orgqr, orgql, orgrq, ormlq, ormqr, ormql, ormrq, gemqrt, elty) in
+                       info, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -3098,7 +3098,7 @@ for (orglq, orgqr, orgql, orgrq, ormlq, ormqr, ormql, ormrq, gemqrt, elty) in
+                       C, max(1,stride(C,2)), work, lwork, info, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -4081,9 +4081,9 @@ for (stev, stebz, stegr, stein, elty) in
+                     1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(work[1])
++                    lwork = max(BlasInt(1), BlasInt(work[1]))
+                     resize!(work, lwork)
+-                    liwork = iwork[1]
++                    liwork = max(BlasInt(1), iwork[1])
+                     resize!(iwork, liwork)
+                 end
+             end
+@@ -4257,7 +4257,7 @@ for (syconv, sysv, sytrf, sytri, sytrs, elty) in
+                 chkargsok(info[])
+                 chknonsingular(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -4289,7 +4289,7 @@ for (syconv, sysv, sytrf, sytri, sytrs, elty) in
+                       uplo, n, A, stride(A,2), ipiv, work, lwork, info, 1)
+                 chkargsok(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -4418,7 +4418,7 @@ for (sysv, sytrf, sytri, sytrs, syconvf, elty) in
+                 chkargsok(info[])
+                 chknonsingular(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -4451,7 +4451,7 @@ for (sysv, sytrf, sytri, sytrs, syconvf, elty) in
+                       uplo, n, A, stride(A,2), ipiv, work, lwork, info, 1)
+                 chkargsok(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -4611,7 +4611,7 @@ for (syconv, hesv, hetrf, hetri, hetrs, elty, relty) in
+                       work, lwork, info, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -4641,7 +4641,7 @@ for (syconv, hesv, hetrf, hetri, hetrs, elty, relty) in
+                       uplo, n, A, max(1,stride(A,2)), ipiv, work, lwork, info, 1)
+                 chkargsok(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -4769,7 +4769,7 @@ for (hesv, hetrf, hetri, hetrs, elty, relty) in
+                       work, lwork, info, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -4800,7 +4800,7 @@ for (hesv, hetrf, hetri, hetrs, elty, relty) in
+                       uplo, n, A, max(1,stride(A,2)), ipiv, work, lwork, info, 1)
+                 chkargsok(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -4892,7 +4892,7 @@ for (sysv, sytrf, sytri, sytrs, elty, relty) in
+                 chkargsok(info[])
+                 chknonsingular(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -4925,7 +4925,7 @@ for (sysv, sytrf, sytri, sytrs, elty, relty) in
+                       uplo, n, A, max(1,stride(A,2)), ipiv, work, lwork, info, 1)
+                 chkargsok(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -5054,7 +5054,7 @@ for (sysv, sytrf, sytri, sytrs, syconvf, elty, relty) in
+                 chkargsok(info[])
+                 chknonsingular(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -5088,7 +5088,7 @@ for (sysv, sytrf, sytri, sytrs, syconvf, elty, relty) in
+                       uplo, n, A, max(1,stride(A,2)), ipiv, work, lwork, info, 1)
+                 chkargsok(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -5356,7 +5356,7 @@ for (syev, syevr, syevd, sygvd, elty) in
+                       jobz, uplo, n, A, max(1,stride(A,2)), W, work, lwork, info, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -5419,9 +5419,9 @@ for (syev, syevr, syevd, sygvd, elty) in
+                     info, 1, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+-                    liwork = iwork[1]
++                    liwork = max(BlasInt(1), iwork[1])
+                     resize!(iwork, liwork)
+                 end
+             end
+@@ -5464,9 +5464,9 @@ for (syev, syevr, syevd, sygvd, elty) in
+                     info, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+-                    liwork = iwork[1]
++                    liwork = max(BlasInt(1), iwork[1])
+                     resize!(iwork, liwork)
+                 end
+             end
+@@ -5513,9 +5513,9 @@ for (syev, syevr, syevd, sygvd, elty) in
+                     liwork, info, 1, 1)
+                 chkargsok(info[])
+                 if i == 1
+-                    lwork = BlasInt(work[1])
++                    lwork = max(BlasInt(1), BlasInt(work[1]))
+                     resize!(work, lwork)
+-                    liwork = iwork[1]
++                    liwork = max(BlasInt(1), iwork[1])
+                     resize!(iwork, liwork)
+                 end
+             end
+@@ -5557,7 +5557,7 @@ for (syev, syevr, syevd, sygvd, elty, relty) in
+                       1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -5627,11 +5627,11 @@ for (syev, syevr, syevd, sygvd, elty, relty) in
+                       1, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+-                    lrwork = BlasInt(rwork[1])
++                    lrwork = max(BlasInt(1), BlasInt(rwork[1]))
+                     resize!(rwork, lrwork)
+-                    liwork = iwork[1]
++                    liwork = max(BlasInt(1), iwork[1])
+                     resize!(iwork, liwork)
+                 end
+             end
+@@ -5677,11 +5677,11 @@ for (syev, syevr, syevd, sygvd, elty, relty) in
+                     iwork, liwork, info, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+-                    lrwork = BlasInt(rwork[1])
++                    lrwork = max(BlasInt(1), BlasInt(rwork[1]))
+                     resize!(rwork, lrwork)
+-                    liwork = iwork[1]
++                    liwork = max(BlasInt(1), iwork[1])
+                     resize!(iwork, liwork)
+                 end
+             end
+@@ -5733,11 +5733,11 @@ for (syev, syevr, syevd, sygvd, elty, relty) in
+                     1, 1)
+                 chkargsok(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+-                    liwork = iwork[1]
++                    liwork = max(BlasInt(1), iwork[1])
+                     resize!(iwork, liwork)
+-                    lrwork = BlasInt(rwork[1])
++                    lrwork = max(BlasInt(1), BlasInt(rwork[1]))
+                     resize!(rwork, lrwork)
+                 end
+             end
+@@ -6044,7 +6044,7 @@ for (gehrd, elty) in
+                     info)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -6095,7 +6095,7 @@ for (orghr, elty) in
+                     info)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -6157,7 +6157,7 @@ for (ormhr, elty) in
+                     lwork, info, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -6201,7 +6201,7 @@ for (hseqr, elty) in
+                     lwork, info)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -6246,7 +6246,7 @@ for (hseqr, elty) in
+                     lwork, info)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -6301,7 +6301,7 @@ for (hetrd, elty) in
+                     uplo, n, A, max(1, stride(A, 2)), d, e, tau, work, lwork, info, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -6353,7 +6353,7 @@ for (orgtr, elty) in
+                     info, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -6415,7 +6415,7 @@ for (ormtr, elty) in
+                     lwork, info, 1, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -6461,7 +6461,7 @@ for (gees, gges, gges3, elty) in
+                         lwork, C_NULL, info, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -6513,7 +6513,7 @@ for (gees, gges, gges3, elty) in
+                     info, 1, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -6565,7 +6565,7 @@ for (gees, gges, gges3, elty) in
+                     info, 1, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -6612,7 +6612,7 @@ for (gees, gges, gges3, elty, relty) in
+                         rwork, C_NULL, info, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -6665,7 +6665,7 @@ for (gees, gges, gges3, elty, relty) in
+                     info, 1, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -6718,7 +6718,7 @@ for (gees, gges, gges3, elty, relty) in
+                     info, 1, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1
+-                    lwork = BlasInt(real(work[1]))
++                    lwork = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -6840,9 +6840,9 @@ for (trexc, trsen, tgsen, elty) in
+                     info, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1 # only estimated optimal lwork, liwork
+-                    lwork  = BlasInt(real(work[1]))
++                    lwork  = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+-                    liwork = BlasInt(real(iwork[1]))
++                    liwork = max(BlasInt(1), BlasInt(real(iwork[1])))
+                     resize!(iwork, liwork)
+                 end
+             end
+@@ -6910,9 +6910,9 @@ for (trexc, trsen, tgsen, elty) in
+                     info)
+                 chklapackerror(info[])
+                 if i == 1 # only estimated optimal lwork, liwork
+-                    lwork  = BlasInt(real(work[1]))
++                    lwork  = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+-                    liwork = BlasInt(real(iwork[1]))
++                    liwork = max(BlasInt(1), BlasInt(real(iwork[1])))
+                     resize!(iwork, liwork)
+                 end
+             end
+@@ -6993,7 +6993,7 @@ for (trexc, trsen, tgsen, elty, relty) in
+                     info, 1, 1)
+                 chklapackerror(info[])
+                 if i == 1 # only estimated optimal lwork, liwork
+-                    lwork  = BlasInt(real(work[1]))
++                    lwork  = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+                 end
+             end
+@@ -7060,9 +7060,9 @@ for (trexc, trsen, tgsen, elty, relty) in
+                     info)
+                 chklapackerror(info[])
+                 if i == 1 # only estimated optimal lwork, liwork
+-                    lwork  = BlasInt(real(work[1]))
++                    lwork  = max(BlasInt(1), BlasInt(real(work[1])))
+                     resize!(work, lwork)
+-                    liwork = BlasInt(real(iwork[1]))
++                    liwork = max(BlasInt(1), BlasInt(real(iwork[1])))
+                     resize!(iwork, liwork)
+                 end
+             end

@@ -559,6 +559,7 @@ else
       "stdlib/patches/Downloads-ios-precompile-guard.patch|JuliaLang/Downloads.jl|$DOWNLOADS_REF|1"
       "stdlib/patches/Pkg-spawn-free-gzip.patch|JuliaLang/Pkg.jl|$PKG_REF|1"
       "stdlib/patches/LinearAlgebra-ios-accelerate.patch|JuliaLang/LinearAlgebra.jl|$LA_REF|1"
+      "stdlib/patches/LinearAlgebra-lapack-min-workspace.patch|JuliaLang/LinearAlgebra.jl|$LA_REF|1"
     )
 
     workdir=$(mktemp -d)
