@@ -44,6 +44,16 @@ ENV["JULIA_TESTS"] = "true"
 # Looking in "." confuses package resolution during the tests themselves.
 filter!(x -> x != ".", LOAD_PATH)
 
+# The simulator gives a process a PATH of the runtime root's directories only,
+# which hold no `sh`, `tar` or `curl`, and sets it over any PATH passed with
+# `simctl spawn`.  A test that runs a system tool expects a Unix host's, and a
+# simulator process can start the host's, so contrib/ios/ci-testsuite.py
+# passes their directories as IOS_HOST_PATH and they go first.  Unset on a
+# device, which starts no processes.
+let host = get(ENV, "IOS_HOST_PATH", "")
+    isempty(host) || (ENV["PATH"] = join(filter(!isempty, [host, get(ENV, "PATH", "")]), ':'))
+end
+
 const IOS_TEST_CHOICES = isdefined(Main, :IOS_TEST_ARGS) ?
     convert(Vector{String}, Main.IOS_TEST_ARGS) : copy(ARGS)
 

@@ -893,13 +893,18 @@ jobs:
       - name: Check that the simulator can start julia and host tools
         continue-on-error: true
         env:
-          SIMCTL_CHILD_PATH: /usr/bin:/bin:/usr/sbin:/sbin
+          # As contrib/ios/ci-testsuite.py passes them, and ios_runtests.jl
+          # puts them in front of the simulator's PATH, which replaces any
+          # PATH given here with directories of the runtime root alone.
+          SIMCTL_CHILD_IOS_HOST_PATH: /usr/bin:/bin:/usr/sbin:/sbin
           # As julia_ios_init does for the test harness, which this julia,
           # started directly, does not go through.
           SIMCTL_CHILD_JULIA_BINDIR: ${{ github.workspace }}/ios-out/julia-runtime-resources/bin
         run: |
           cat > "$RUNNER_TEMP/spawncheck.jl" <<'EOF'
           println("julia ", VERSION, " running in the simulator from ", Sys.BINDIR)
+          println("simulator PATH=", get(ENV, "PATH", "(unset)"))
+          ENV["PATH"] = join(filter(!isempty, [get(ENV, "IOS_HOST_PATH", ""), get(ENV, "PATH", "")]), ':')
           println("PATH=", get(ENV, "PATH", "(unset)"))
           for k in sort!(collect(keys(ENV)))
               (startswith(k, "DYLD_") || startswith(k, "SIMULATOR_")) && println(k, "=", ENV[k])
@@ -949,6 +954,9 @@ jobs:
       - name: Compare the simulator's interpreter with the host's
         continue-on-error: true
         timeout-minutes: 20
+        env:
+          # So that the simulator's julia finds the staged stdlib, as above.
+          SIMCTL_CHILD_JULIA_BINDIR: ${{ github.workspace }}/ios-out/julia-runtime-resources/bin
         run: |
           cat > "$RUNNER_TEMP/interpbench.jl" <<'EOF'
           using Dates, Test
