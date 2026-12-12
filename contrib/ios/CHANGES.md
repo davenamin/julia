@@ -385,9 +385,14 @@ carries `test/` only when built with `IOS_STAGE_TESTS=1`.  Two drivers:
   `LOAD_PATH`, `ENV` and the active project itself.
 
 Test sets that need a subprocess (`spawn`, `cmdlineargs`, `precompile`, most
-of `loading`) cannot run on iOS.  The tier steps leave them out; the sharded
-suite runs them anyway and reports their failures, so the list of what does
-not work stays visible rather than implied.
+of `loading`) cannot run on a device.  The tier steps leave them out.  The
+sharded suite runs them, and since the simulator runs under macOS rules it
+gives them what a Unix host would: a `julia` at `<resources>/bin/julia`, the
+stock `cli/loader_exe.c` linked against `Julia.framework` and built only into
+that job's test resources; the host's `/usr/bin:/bin` on `PATH`, where the
+simulator's own names only its runtime root; and a short `TMPDIR`, since the
+simulator's is too long for a Unix socket path.  Whatever still fails is
+reported, so the list of what does not work stays visible rather than implied.
 
 ## Known limitations
 

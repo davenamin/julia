@@ -128,11 +128,26 @@ def harness_cmd(a, depot, args):
             a.resources, depot, "ios", "interp"] + list(args)
 
 
-def child_env():
+# What the simulated process gets for PATH.  The simulator's own PATH names
+# only directories inside the runtime root, which hold no `cat`, `tee`, `sh` or
+# `curl`, and tests that run a system tool expect a Unix host's.  The process
+# is an ordinary host process, so the host's tools run from it.
+HOST_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+
+
+def child_env(tmpdir=None):
     # With CI set, test/runtests.jl-style code writes result files next to the
     # test tree.  The workflow's other test steps drop it for the same reason.
     env = dict(os.environ)
     env.pop("CI", None)
+    # `simctl spawn` passes SIMCTL_CHILD_<NAME> to the process as <NAME>.
+    env["SIMCTL_CHILD_PATH"] = HOST_PATH
+    if tmpdir:
+        # The simulator's TMPDIR is under the device's data directory, which
+        # is long enough that a Unix socket made by tempname() exceeds the
+        # 104-byte sun_path and bind() fails with ENAMETOOLONG.  An app's tmp
+        # on a device is shorter, so this is the simulator's quirk, not iOS's.
+        env["SIMCTL_CHILD_TMPDIR"] = tmpdir
     return env
 
 
@@ -142,16 +157,24 @@ def kill_in_simulator(harness, marker):
     Simulator processes are ordinary host processes, so they show up in `ps`.
     The depot path is unique to one test process, so it singles that process
     out among the others a shard runs concurrently; the `simctl` client that
-    launched it carries the same arguments and is stopped separately.
+    launched it carries the same arguments and is stopped separately.  A julia
+    the test started has the depot in its JULIA_DEPOT_PATH rather than its
+    arguments, so the environment is searched too (`ps -E`, on macOS).
     """
-    try:
-        out = subprocess.run(["ps", "-axww", "-o", "pid=,command="],
-                             stdout=subprocess.PIPE, text=True, check=False).stdout
-    except OSError:
-        return
+    out = ""
+    for flags in ("-axwwE", "-axww"):
+        try:
+            p = subprocess.run(["ps", flags, "-o", "pid=,command="], stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, text=True, check=False)
+        except OSError:
+            return
+        if p.returncode == 0:
+            out = p.stdout
+            break
+    me = os.getpid()
     for line in out.splitlines():
         pid, _, cmd = line.strip().partition(" ")
-        if harness in cmd and marker in cmd and "simctl" not in cmd:
+        if marker in cmd and "simctl" not in cmd and pid != str(me):
             try:
                 os.kill(int(pid), signal.SIGKILL)
             except (OSError, ValueError):
@@ -253,17 +276,33 @@ def cmd_partition(a):
 # run
 
 
-def excerpt(text, limit=40):
+SUMMARY_ROW_RE = re.compile(r"^\s*\S.*\|\s")
+
+
+def excerpt(text, limit=400, tail=12):
+    """The failing log from its first error on, without the Test Summary
+    table's per-testset rows, which are most of its length and say nothing
+    the result counts do not.  Long, because the job log is the one copy that
+    can be read without downloading the shard's artifact."""
     lines = text.splitlines()
-    for i, line in enumerate(lines):
-        if EXCERPT_START_RE.search(line):
-            head = lines[i:i + limit]
-            rest = len(lines) - (i + limit)
-            if rest > 0:
-                head += ["  [... %d more lines; full log in the shard's artifact ...]" % rest]
-                head += lines[-8:]
-            return "\n".join(head)
-    return "\n".join(lines[-limit:])
+    start = next((i for i, l in enumerate(lines) if EXCERPT_START_RE.search(l)),
+                 max(0, len(lines) - limit))
+    kept, in_summary = [], False
+    for line in lines[start:]:
+        if line.startswith("Test Summary:"):
+            in_summary = True
+            kept.append(line)
+            continue
+        if in_summary and SUMMARY_ROW_RE.match(line):
+            continue
+        in_summary = False
+        kept.append(line)
+    if len(kept) > limit:
+        kept = (kept[:limit - tail]
+                + ["  [... %d more lines; full log in the shard's artifact ...]"
+                   % (len(kept) - limit)]
+                + kept[-tail:])
+    return "\n".join(kept)
 
 
 def classify(test, text, rc, timed_out, timeout):
@@ -308,6 +347,9 @@ def run_one(a, test, timeout, logdir):
     safe = safe_name(test)
     depot = os.path.join(a.depot_root, safe + ".depot")
     shutil.rmtree(depot, ignore_errors=True)
+    tmpdir = os.path.join(a.tmp_root, safe)
+    shutil.rmtree(tmpdir, ignore_errors=True)
+    os.makedirs(tmpdir)
     log_path = os.path.join(logdir, safe + ".log")
     args = (["--seed=%s" % a.seed] if a.seed else []) + [test]
     cmd = harness_cmd(a, depot, args)
@@ -317,7 +359,7 @@ def run_one(a, test, timeout, logdir):
         out.write(("$ " + " ".join(cmd) + "\n").encode())
         out.flush()
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out,
-                                stderr=subprocess.STDOUT, env=child_env())
+                                stderr=subprocess.STDOUT, env=child_env(tmpdir))
         try:
             rc = proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -331,13 +373,14 @@ def run_one(a, test, timeout, logdir):
                 rc = proc.wait()
     elapsed = time.monotonic() - t0
     shutil.rmtree(depot, ignore_errors=True)
+    shutil.rmtree(tmpdir, ignore_errors=True)
     with open(log_path, "rb") as f:
         text = f.read().decode("utf-8", "replace")
     status, detail, counts = classify(test, text, rc, timed_out, timeout)
     r = dict(test=test, status=status, detail=detail, seconds=round(elapsed, 1),
              rc=rc, shard=a.shard, log=os.path.basename(log_path), **counts)
     if status != "pass":
-        r["excerpt"] = excerpt(text)[-6000:]
+        r["excerpt"] = excerpt(text)[:60000]
     return r
 
 
@@ -487,10 +530,20 @@ def cmd_report(a):
                 r["test"], r["status"], r.get("shard", "?"), span(r.get("seconds", 0)),
                 md_cell(r.get("detail", ""))))
         md.append("\n### Excerpts\n\n")
+        # A step summary is capped at 1 MiB; the shard logs hold the long form.
+        room = 800000 - sum(map(len, md))
         for r in sorted(bad, key=lambda r: r["test"]):
             if r.get("excerpt"):
-                md.append("<details><summary><code>%s</code> — %s</summary>\n\n<pre>%s</pre>\n</details>\n\n"
-                          % (html.escape(r["test"]), r["status"], html.escape(r["excerpt"][-3000:])))
+                text = r["excerpt"]
+                if len(text) > 4000:
+                    text = text[:4000] + "\n[... the rest is in shard %s's log ...]" % r.get("shard", "?")
+                entry = ("<details><summary><code>%s</code> — %s</summary>\n\n<pre>%s</pre>\n</details>\n\n"
+                         % (html.escape(r["test"]), r["status"], html.escape(text)))
+                if len(entry) > room:
+                    md.append("Further excerpts omitted for space; see the shard logs.\n\n")
+                    break
+                room -= len(entry)
+                md.append(entry)
     if unexpected:
         md.append("Results for tests not in the selection: %s\n\n"
                   % ", ".join("`%s`" % t for t in unexpected))
@@ -547,6 +600,8 @@ def main():
     p.add_argument("--jobs", type=int, default=2)
     p.add_argument("--timeout-minutes", type=float, default=60)
     p.add_argument("--budget-minutes", type=float, default=330)
+    p.add_argument("--tmp-root", default="/tmp/ios-tests",
+                   help="short directory under which each process gets its own TMPDIR")
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("report", help="merge the shards' results")
