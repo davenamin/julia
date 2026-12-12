@@ -862,6 +862,15 @@ jobs:
                 -I src -I src/support -F "$fw" -framework Julia \
                 -Wl,-rpath,"$fw" -Wl,-export_dynamic \
                 cli/loader_exe.c -o ios-out/julia-runtime-resources/bin/julia
+          # ...and its default image, for a test that starts it without -J
+          # (Compiler/special_loading runs `julia_cmd()[1]` alone): the CLI
+          # looks for <bindir>/../lib/julia/sys.dylib, an install's layout.
+          # The image's @rpath dependencies resolve through the julia above,
+          # so it loads from this path as well as from its framework.
+          mkdir -p ios-out/julia-runtime-resources/lib/julia
+          ln -sf ../../../../build-ios-sim/install/Frameworks/JuliaSysimage.framework/JuliaSysimage \
+                ios-out/julia-runtime-resources/lib/julia/sys.dylib
+          test -f ios-out/julia-runtime-resources/lib/julia/sys.dylib
 
       - name: Boot a simulator
         id: boot
