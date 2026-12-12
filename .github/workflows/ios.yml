@@ -850,6 +850,18 @@ jobs:
                 -Wl,-rpath,"$fw" \
                 contrib/ios/julia_ios_init.c \
                 contrib/ios/simulator-runtests.c -o "$PWD/iostests"
+          # A `julia` for the tests that start one -- Base.julia_cmd() names
+          # Sys.BINDIR/julia, which is <resources>/bin here.  The stock CLI
+          # loader, linked against the framework, since Julia.framework IS
+          # libjulia: jl_load_repl hands off to libjulia-internal exactly as
+          # usr/bin/julia does.  The simulator can run it because it runs
+          # under macOS rules; a device could not, and an app has no use for
+          # one, so it is built only into this test-only resources tree.
+          xcrun --sdk iphonesimulator clang -arch arm64 -Wall \
+                -mios-simulator-version-min=16.4 \
+                -I src -I src/support -F "$fw" -framework Julia \
+                -Wl,-rpath,"$fw" -Wl,-export_dynamic \
+                cli/loader_exe.c -o ios-out/julia-runtime-resources/bin/julia
 
       - name: Boot a simulator
         id: boot
@@ -859,6 +871,33 @@ jobs:
           echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
+
+      # What the test sets that start processes depend on, checked once up
+      # front so their failures, if any, have a stated cause: that the julia
+      # built above starts in the simulator, and that it can in turn start a
+      # host tool and another julia.  Not a gate -- the shards are the signal.
+      - name: Check that the simulator can start julia and host tools
+        continue-on-error: true
+        env:
+          SIMCTL_CHILD_PATH: /usr/bin:/bin:/usr/sbin:/sbin
+        run: |
+          cat > "$RUNNER_TEMP/spawncheck.jl" <<'EOF'
+          println("julia ", VERSION, " running in the simulator from ", Sys.BINDIR)
+          ok = true
+          for cmd in (`echo host tools start`,
+                      `$(Base.julia_cmd()) --startup-file=no -e 'println("a nested julia starts")'`)
+              try
+                  print(read(cmd, String))
+              catch err
+                  global ok = false
+                  println("FAILED: ", cmd, "\n  ", sprint(showerror, err))
+              end
+          end
+          exit(ok ? 0 : 1)
+          EOF
+          xcrun simctl spawn "$SIM_UDID" "$PWD/ios-out/julia-runtime-resources/bin/julia" \
+              -J "$PWD/build-ios-sim/install/Frameworks/JuliaSysimage.framework/JuliaSysimage" \
+              --compile=min --startup-file=no "$RUNNER_TEMP/spawncheck.jl"
 
       # The selection is choosetests' default -- what `make test` runs, which
       # leaves out Pkg and LibGit2/online -- computed inside the simulator by
