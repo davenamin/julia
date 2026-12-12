@@ -836,6 +836,20 @@ static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip,
 
 // preparing method IR for interpreter
 
+// An opaque closure built from optimized IR has no source: the one
+// specialization of its method holds that code, in a CodeInstance of its
+// cache.  Look past any other entry put ahead of it.
+static jl_code_instance_t *jl_opaque_closure_optimized_ci(jl_method_instance_t *mi JL_PROPAGATES_ROOT) JL_NOTSAFEPOINT
+{
+    jl_code_instance_t *ci = jl_atomic_load_relaxed(&mi->cache);
+    for (; ci; ci = jl_atomic_load_relaxed(&ci->next)) {
+        jl_value_t *src = jl_atomic_load_relaxed(&ci->inferred);
+        if (ci->owner == jl_nothing && src != NULL && src != jl_nothing)
+            return ci;
+    }
+    return NULL;
+}
+
 jl_value_t *jl_code_or_ci_for_interpreter(jl_method_instance_t *mi, size_t world)
 {
     jl_value_t *ret = NULL;
@@ -854,6 +868,13 @@ jl_value_t *jl_code_or_ci_for_interpreter(jl_method_instance_t *mi, size_t world
                 jl_gc_wb(m, src);
             }
             ret = (jl_value_t*)src;
+        }
+        else if (mi->def.method->is_for_opaque_closure) {
+            jl_code_instance_t *ci = jl_opaque_closure_optimized_ci(mi);
+            if (ci) {
+                ret = (jl_value_t*)ci;
+                src = (jl_code_info_t*)jl_atomic_load_relaxed(&ci->inferred);
+            }
         }
         else {
             jl_code_instance_t *cache = jl_atomic_load_relaxed(&mi->cache);
@@ -956,8 +977,8 @@ jl_value_t *jl_interpret_opaque_closure(jl_opaque_closure_t *oc, jl_value_t **ar
         jl_svec_t *specializations = (jl_svec_t*)jl_atomic_load_relaxed(&source->specializations);
         assert(jl_is_method_instance(specializations));
         jl_method_instance_t *mi = (jl_method_instance_t *)specializations;
-        jl_code_instance_t *ci = jl_atomic_load_relaxed(&mi->cache);
-        jl_value_t *src = jl_atomic_load_relaxed(&ci->inferred);
+        jl_code_instance_t *ci = jl_opaque_closure_optimized_ci(mi);
+        jl_value_t *src = ci ? jl_atomic_load_relaxed(&ci->inferred) : NULL;
         if (!src) {
             // This can happen if somebody did :new_opaque_closure with broken IR. This is definitely bad
             // and UB, but let's try to be slightly nicer than segfaulting here for people debugging.

@@ -280,6 +280,16 @@ let ir = first(only(Base.code_ircode(sin, (Int,))))
     @test OpaqueClosure(ir)(42.) == sin(42.)
     @test OpaqueClosure(ir)(42.) == sin(42.) # the `OpaqueClosure(::IRCode)` constructor should be non-destructive
 end
+# one built from IRCode runs in the interpreter where nothing is compiled
+let script = """
+        using Core: OpaqueClosure
+        ir = first(only(Base.code_ircode(+, (Int, Int))))
+        ir.argtypes[1] = Tuple{}
+        oc = OpaqueClosure(ir)
+        print(oc(40, 2), " ", oc isa OpaqueClosure{Tuple{Int,Int},Int})
+        """
+    @test readchomp(`$(Base.julia_cmd()) --compile=min --startup-file=no -e $script`) == "42 true"
+end
 
 # variadic arguments
 let src = code_typed((Int,Int)) do x, y...

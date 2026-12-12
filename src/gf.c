@@ -3697,7 +3697,19 @@ jl_code_instance_t *jl_compile_method_internal(jl_method_instance_t *mi, size_t 
     // if that didn't work and compilation is off, try running in the interpreter
     if (compile_option == JL_OPTIONS_COMPILE_OFF ||
         compile_option == JL_OPTIONS_COMPILE_MIN) {
-        jl_code_info_t *src = jl_code_for_interpreter(mi, world);
+        jl_value_t *code = jl_code_or_ci_for_interpreter(mi, world);
+        jl_code_info_t *src = jl_is_code_instance(code) ?
+            (jl_code_info_t*)jl_atomic_load_relaxed(&((jl_code_instance_t*)code)->inferred) :
+            (jl_code_info_t*)code;
+        if (jl_is_code_instance(code) && ((jl_code_instance_t*)code)->owner == jl_nothing &&
+                !jl_code_requires_compiler(src, 0)) {
+            // Optimized code of an opaque closure built from IR: run that code
+            // instance itself, as compiling would, rather than cache another.
+            jl_code_instance_t *codeinst = (jl_code_instance_t*)code;
+            jl_callptr_t prev = NULL;
+            jl_atomic_cmpswap_acqrel(&codeinst->invoke, &prev, jl_fptr_interpret_call);
+            return codeinst;
+        }
         if (!jl_code_requires_compiler(src, 0)) {
             jl_debuginfo_t *di = NULL;
             jl_svec_t *edges = jl_emptysvec;
