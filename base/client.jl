@@ -264,7 +264,7 @@ function exec_options(opts)
             # If we're doing a bug report, don't load anything else. We will
             # spawn a child in which to execute these options.
             let InteractiveUtils = load_InteractiveUtils()
-                invokelatest(InteractiveUtils.report_bug, arg)
+                @invokelatest InteractiveUtils.report_bug(arg)
             end
             return false
         else
@@ -281,7 +281,7 @@ function exec_options(opts)
         let Distributed = require(PkgId(UUID((0x8ba89e20_285c_5b6f, 0x9357_94700520ee1b)), "Distributed"))
             MainInclude.Distributed = Distributed
             Core.eval(Main, :(using Base.MainInclude.Distributed))
-            invokelatest(Distributed.process_opts, opts)
+            @invokelatest Distributed.process_opts(opts)
         end
     end
 
@@ -324,8 +324,8 @@ function exec_options(opts)
                 include(Main, arg)
             else
                 # TODO: Move this logic to Distributed and use a callback
-                @sync for p in invokelatest(Main.procs)
-                    @async invokelatest(Main.remotecall_wait, include, p, Main, arg)
+                @sync for p in @invokelatest Main.procs()
+                    @async @invokelatest Main.remotecall_wait(include, p, Main, arg)
                 end
             end
         end

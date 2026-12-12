@@ -316,6 +316,14 @@ merge has to look at even if it never builds for iOS:
   for a generator it does not have and segfaulted: stock Julia does the same
   under `--compile=min`.  Now that code instance is marked to run in the
   interpreter, which `jl_interpret_opaque_closure` already could.
+- `exec_options` (`base/client.jl`) looks up `Distributed.process_opts`, and
+  the other functions it calls in a module it has just loaded, with
+  `@invokelatest`, in the world that defined them.  It looked them up in its
+  own older world, which only works when the module comes from a package
+  image: loaded from source, as on iOS, every `-p`/`--worker` start warned
+  of an access before the binding's definition world, and failed outright
+  under `--depwarn=error`, so no Distributed worker could start.  Stock Julia
+  fails the same way with `--compiled-modules=no --depwarn=error -p 1`.
 - Lowering (`ast.scm`, `jlfrontend.scm`) keeps a generated function body's
   gensyms clear of its argument names.  Gensyms are reused from one top-level
   expression to the next, and an unnamed argument of a method with optional
