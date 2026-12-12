@@ -293,6 +293,17 @@ merge has to look at even if it never builds for iOS:
   wrapper.  It dereferenced the missing source, so any build without
   `libjulia-codegen` segfaulted making a compiled opaque closure; the closure
   is now interpreted instead.
+- Lowering (`ast.scm`, `jlfrontend.scm`) keeps a generated function body's
+  gensyms clear of its argument names.  Gensyms are reused from one top-level
+  expression to the next, and an unnamed argument of a method with optional
+  arguments is named with one, so a local the body declares — the state of a
+  destructuring assignment, say — could take the argument's name and fail
+  with "local variable name ... conflicts with an argument".  It shows when
+  the defining package was lowered in the same process and the body is
+  expanded outside inference: stock Julia fails the same way on
+  `Dates.parse(DateTime, "02/15/1996 25:00", dateformat"mm/dd/yyyy HH:MM")`
+  with `--compiled-modules=no --compile=min`, which is how Dates loads on
+  iOS.
 - The `julia.h` include form.
 - The `deps/libsuitesparse.mk` `USE_GPL_LIBS=0` project subset and
   `$(build_shlibdir)` cleanup fix.

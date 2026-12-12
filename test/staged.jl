@@ -488,3 +488,18 @@ module GeneratedScope57417
 end
 
 @test_throws "syntax: expression too large" code_lowered(ntuple, (Returns{Nothing}, Val{1000000}))
+
+# A generated function body is lowered after its method, whose unnamed
+# arguments were given gensyms; the body's own gensyms must not reuse them.
+# It runs in a fresh process: after any lowering error, gensyms stop being
+# reused at all.
+let code = """
+    st(th) = only(filter(s -> startswith(string(s), "#s"), th.args[1].slotnames))
+    Meta.lower(Main, :((a, b) = x))
+    lam = Expr(:lambda, Any[Symbol("#self#"), st(Meta.lower(Main, :((a, b) = x))), :x],
+               Expr(Symbol("scope-block"),
+                    Expr(:block, Expr(:return, Expr(:block, :((a, b) = x), :(a + b))))))
+    Base.generated_body_to_codeinfo(lam, Main, false)
+    """
+    @test success(`$(Base.julia_cmd()) --startup-file=no -e $code`)
+end

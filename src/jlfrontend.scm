@@ -143,6 +143,20 @@
 
 (define *in-lowering* #f)
 
+;; A generated function's body is lowered on its own, as a `lambda` whose
+;; argument names were fixed when the method was defined, perhaps in another
+;; process; an unnamed argument was given a gensym then.  Gensyms are reused
+;; from one top-level expression to the next, so the body must not be given
+;; those names again, or a local it declares (such as the iteration state of
+;; a destructuring assignment) takes the name of an argument.
+(define (generated-body-argnames e)
+  (let ((lam (if (and (pair? e) (eq? (car e) 'with-static-parameters))
+                 (cadr e)
+                 e)))
+    (if (and (pair? lam) (eq? (car lam) 'lambda) (pair? (cdr lam)) (list? (cadr lam)))
+        (filter symbol? (cadr lam))
+        '())))
+
 (define (lower-toplevel-expr e file line)
   (cond ((or (atom? e) (toplevel-only-expr? e))
          (if (underscore-symbol? e)
@@ -152,6 +166,7 @@
          (let ((last *in-lowering*))
            (if (not last)
                (begin (reset-gensyms)
+                      (set! *reserved-gensyms* (generated-body-argnames e))
                       (set! *in-lowering* #t)))
            (begin0 (lower-toplevel-expr-- e file line)
                    (set! *in-lowering* last))))))
