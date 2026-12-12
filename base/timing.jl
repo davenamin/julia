@@ -467,6 +467,10 @@ end
 
 # total number of bytes allocated so far
 gc_bytes(b::Ref{Int64}) = ccall(:jl_gc_get_total_bytes, Cvoid, (Ptr{Int64},), b)
+# Compiled into the image although it inlines: where nothing can be compiled at run
+# time, `allocated` would otherwise interpret it, and the pointer its ccall is passed
+# would be boxed between the two readings and counted in every measurement.
+precompile(gc_bytes, (RefValue{Int64},)) || @assert false
 # NOTE: gc_bytes() is deprecated
 function gc_bytes()
     b = Ref{Int64}()
