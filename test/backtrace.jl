@@ -297,6 +297,15 @@ let code = """
     @test occursin("InterpreterIP in top-level CodeInfo for Main.A", bt_str)
 end
 
+# An interpreted method's frame is shown as its method, not as top-level code
+let code = """
+    @noinline interpreted_frame() = backtrace()
+    print(sprint(Base.show_backtrace, interpreted_frame()))
+    """
+    bt_str = read(`$(Base.julia_cmd()) --startup-file=no --compile=min -e $code`, String)
+    @test occursin("[1] interpreted_frame()", bt_str)
+end
+
 """
     _reformat_sp(bt_data...) -> sp::Vector{Ptr{Cvoid}}
 

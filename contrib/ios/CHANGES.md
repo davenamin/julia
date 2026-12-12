@@ -304,6 +304,17 @@ merge has to look at even if it never builds for iOS:
   `Dates.parse(DateTime, "02/15/1996 25:00", dateformat"mm/dd/yyyy HH:MM")`
   with `--compiled-modules=no --compile=min`, which is how Dates loads on
   iOS.
+- `StackTraces.lookup(::InterpreterIP)` gives an interpreted method's frame
+  its `MethodInstance` as `linfo`, as upstream's later rewrite of it does.
+  It gave the method's `CodeInfo`, which `show_spec_linfo` prints as
+  "top-level scope", so every interpreted method frame printed as top-level
+  code.  This is stock Julia's behaviour under `--compile=min`, and iOS
+  interprets everything not baked into the sysimage.
+- `BinaryPlatforms.detect_libgfortran_version` returns `nothing` when no
+  libgfortran is loaded, as documented, instead of passing `nothing` on to
+  `parse_dl_name_version`.  That path is reached only when the build triplet
+  has no libgfortran tag, as a build without a Fortran compiler's does, and
+  there it made `HostPlatform()` throw.
 - The `julia.h` include form.
 - The `deps/libsuitesparse.mk` `USE_GPL_LIBS=0` project subset and
   `$(build_shlibdir)` cleanup fix.
