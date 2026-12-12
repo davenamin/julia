@@ -38,3 +38,20 @@ end
 let compiler_contextual_test = escape_string(joinpath(@__DIR__,"../Compiler/test/contextual.jl"))
     @test success(pipeline(`$(Base.julia_cmd()) --compile=min -E "include(\"$compiler_contextual_test\")"`; stderr))
 end
+
+# Interpreted calls to builtins and intrinsics, which skip dispatch, return and throw as dispatched ones do
+let code = """
+           callit(f, x...) = f(x...)
+           g(x) = (getfield((a = x,), :a), Core.Intrinsics.add_int(x, 1), tuple(x...), callit(isa, x, Int))
+           print(g(1))
+           for f in (() -> getfield(1, :x), () -> callit(getfield), () -> Core.Intrinsics.add_int(1))
+               try
+                   f()
+               catch e
+                   print(" ", typeof(e))
+               end
+           end
+           """
+    @test read(`$(Base.julia_cmd()) --startup-file=no --compile=min -e $code`, String) ==
+        "(1, 2, (1,), true) FieldError ArgumentError ArgumentError"
+end

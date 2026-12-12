@@ -4439,6 +4439,23 @@ JL_DLLEXPORT jl_value_t *jl_apply_generic(jl_value_t *F, jl_value_t **args, uint
     return _jl_invoke(F, args, nargs, mfunc, world);
 }
 
+// jl_apply_generic for a caller whose call sites do not each have their own
+// return address.  call_cache is indexed by a hash of the call site, which
+// jl_apply_generic takes from its return address: one per call in compiled
+// code.  The interpreter makes every call from the same instruction, so it
+// passes a value that identifies the call expression instead; otherwise all
+// interpreted calls would share four cache entries, evict each other, and
+// nearly every one would hash its argument types to look up leafcache.
+jl_value_t *jl_apply_generic_at(jl_value_t *F, jl_value_t **args, uint32_t nargs, uintptr_t callsite)
+{
+    size_t world = jl_current_task->world_age;
+    jl_method_instance_t *mfunc = jl_lookup_generic_(F, args, nargs,
+                                                     jl_int32hash_fast(callsite),
+                                                     world);
+    JL_GC_PROMISE_ROOTED(mfunc);
+    return _jl_invoke(F, args, nargs, mfunc, world);
+}
+
 static jl_method_match_t *_gf_invoke_lookup(jl_value_t *types JL_PROPAGATES_ROOT, jl_methtable_t *mt, size_t world, int cache_result, size_t *min_valid, size_t *max_valid)
 {
     jl_value_t *unw = jl_unwrap_unionall((jl_value_t*)types);

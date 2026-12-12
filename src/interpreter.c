@@ -112,6 +112,42 @@ static jl_value_t *eval_methoddef(jl_expr_t *ex, interpreter_state *s)
 
 // expression evaluator
 
+// Index + 1 into jl_builtin_instances of a builtin seen at this hash of its
+// address, or 0, so that most lookups skip the search in builtin_fptr.  One
+// byte per entry, so a racing update cannot tear, and the check against the
+// instance itself makes a stale or colliding entry harmless.
+#define BUILTIN_MEMO_SIZE 64
+static _Atomic(uint8_t) builtin_memo[BUILTIN_MEMO_SIZE];
+static_assert(jl_n_builtins < 255, "builtin_memo stores an index in a byte");
+
+// The C function behind `f` if it is a builtin function or an intrinsic, and
+// NULL otherwise.  A builtin has one method, for any arguments, in every
+// world, and that method calls this function, so calling it directly is what
+// dispatch would do; compiled code does the same.  Going through dispatch is
+// what makes these calls, most of an interpreted method's, slow: a builtin's
+// signature ends in Vararg, so its method never enters jl_apply_generic's
+// call-site cache, and each call hashes its argument types and searches the
+// method cache instead.
+static jl_fptr_args_t builtin_fptr(jl_value_t *f) JL_NOTSAFEPOINT
+{
+    jl_datatype_t *dt = (jl_datatype_t*)jl_typeof(f);
+    if (dt->super != jl_builtin_type)
+        return NULL;
+    if (dt == jl_intrinsic_type)
+        return jl_builtin_f_addrs[jl_builtin_id_intrinsic_call];
+    size_t h = ((uintptr_t)f >> 4) % BUILTIN_MEMO_SIZE;
+    uint8_t memo = jl_atomic_load_relaxed(&builtin_memo[h]);
+    if (memo && jl_builtin_instances[memo - 1] == f)
+        return jl_builtin_f_addrs[memo - 1];
+    for (size_t i = 0; i < jl_n_builtins; i++) {
+        if (jl_builtin_instances[i] == f) {
+            jl_atomic_store_relaxed(&builtin_memo[h], (uint8_t)(i + 1));
+            return jl_builtin_f_addrs[i];
+        }
+    }
+    return NULL; // not expected: Julia allows no other subtypes of Core.Builtin
+}
+
 static jl_value_t *do_call(jl_value_t **args, size_t nargs, interpreter_state *s)
 {
     jl_value_t **argv;
@@ -120,7 +156,18 @@ static jl_value_t *do_call(jl_value_t **args, size_t nargs, interpreter_state *s
     size_t i;
     for (i = 0; i < nargs; i++)
         argv[i] = eval_value(args[i], s);
-    jl_value_t *result = jl_apply(argv, nargs);
+    jl_value_t *result;
+    jl_fptr_args_t builtin = builtin_fptr(argv[0]);
+    if (builtin) {
+        result = builtin(argv[0], &argv[1], nargs - 1);
+    }
+    else {
+        // `args` lies in the call expression's own argument list, the same
+        // memory each time this statement runs (the interpreted source is kept
+        // on its method), so it can stand for the call site where compiled code
+        // has a return address: see jl_apply_generic_at.
+        result = jl_apply_generic_at(argv[0], &argv[1], nargs - 1, (uintptr_t)args);
+    }
     JL_GC_POP();
     return result;
 }
