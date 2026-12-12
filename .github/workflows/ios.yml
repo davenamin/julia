@@ -940,6 +940,49 @@ jobs:
               -J "$PWD/build-ios-sim/install/Frameworks/JuliaSysimage.framework/JuliaSysimage" \
               --compile=min --startup-file=no "$RUNNER_TEMP/spawncheck.jl"
 
+      # Interpreted test sets take from about as long as stock julia's
+      # --compile=min to ten times as long (intfuncs, numbers), measured on
+      # different machines.  The same workloads timed here, on one runner, by
+      # the host julia under --compile=min and by the simulator's, say how much
+      # of that is the simulator and which kinds of work it slows.  Both load
+      # Dates and Test from source, as the simulator does.  Not a gate.
+      - name: Compare the simulator's interpreter with the host's
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          cat > "$RUNNER_TEMP/interpbench.jl" <<'EOF'
+          using Dates, Test
+          function loop(n); s = 0; for i in 1:n; s += i; end; s; end
+          function bench(name, f)
+              f()
+              t = @timed f()
+              println(rpad(name, 22), lpad(round(t.time; digits=3), 9), " s   gc ",
+                      lpad(round(t.gctime; digits=3), 7), " s  ", lpad(Base.format_bytes(t.bytes), 11))
+          end
+          bench("interpreted loop", () -> loop(2_000_000))
+          bench("gcd, native callee", () -> sum(i -> gcd(i, 360), 1:200_000))
+          bench("string(i; base=16)", () -> foreach(i -> string(i; base=16), 1:50_000))
+          bench("BigInt arithmetic", () -> sum(i -> big(i)^3, 1:20_000))
+          bench("ndigits + powermod", () -> sum(i -> ndigits(i) + powermod(i, 7, 1001), 1:100_000))
+          bench("Float print + parse", () -> foreach(i -> parse(Float64, string(i / 7)), 1:100_000))
+          dr = Date(2014):Day(1):Date(2014) + Day(1999)
+          bench("Dates findall", () -> findall(in(dr), dr))
+          bench("push! to Vector{Any}", () -> (v = Any[]; for i in 1:500_000; push!(v, i); end; v))
+          bench("@test, 20000 times", () -> for i in 1:20_000; @test i == i; end)
+          bench("GC.gc()", () -> GC.gc())
+          println("threads ", Threads.nthreads(), ", GC threads ", Threads.ngcthreads(),
+                  ", CPU threads ", Sys.CPU_THREADS, ", memory ", Base.format_bytes(Sys.total_memory()),
+                  ", free ", Base.format_bytes(Sys.free_memory()))
+          EOF
+          echo "== host julia, --compile=min"
+          ./usr/bin/julia --compile=min --check-bounds=yes --compiled-modules=no \
+              --startup-file=no "$RUNNER_TEMP/interpbench.jl"
+          echo "== simulator julia, --compile=min"
+          xcrun simctl spawn "$SIM_UDID" "$PWD/ios-out/julia-runtime-resources/bin/julia" \
+              -J "$PWD/build-ios-sim/install/Frameworks/JuliaSysimage.framework/JuliaSysimage" \
+              --compile=min --check-bounds=yes --compiled-modules=existing \
+              --startup-file=no "$RUNNER_TEMP/interpbench.jl"
+
       # The selection is choosetests' default -- what `make test` runs, which
       # leaves out Pkg and LibGit2/online -- computed inside the simulator by
       # the driver that will run it, since choosetests consults the network
