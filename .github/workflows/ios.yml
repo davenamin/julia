@@ -880,11 +880,38 @@ jobs:
         continue-on-error: true
         env:
           SIMCTL_CHILD_PATH: /usr/bin:/bin:/usr/sbin:/sbin
+          # As julia_ios_init does for the test harness, which this julia,
+          # started directly, does not go through.
+          SIMCTL_CHILD_JULIA_BINDIR: ${{ github.workspace }}/ios-out/julia-runtime-resources/bin
         run: |
           cat > "$RUNNER_TEMP/spawncheck.jl" <<'EOF'
           println("julia ", VERSION, " running in the simulator from ", Sys.BINDIR)
+          println("PATH=", get(ENV, "PATH", "(unset)"))
+          for k in sort!(collect(keys(ENV)))
+              (startswith(k, "DYLD_") || startswith(k, "SIMULATOR_")) && println(k, "=", ENV[k])
+          end
+          for f in ("/bin/echo", "/usr/bin/true", joinpath(Sys.BINDIR, "julia"))
+              println(f, ": isfile=", isfile(f), " executable=", Sys.isexecutable(f))
+          end
+          # posix_spawn itself, without libuv: its error code, or how the child ended
+          function raw_spawn(path, args...)
+              argv = String[path, args...]
+              ptrs = Ptr{UInt8}[pointer(a) for a in argv]
+              push!(ptrs, C_NULL)
+              envp = unsafe_load(ccall(:_NSGetEnviron, Ptr{Ptr{Ptr{UInt8}}}, ()))
+              pid = Ref{Cint}(0)
+              err = GC.@preserve argv ccall(:posix_spawn, Cint,
+                  (Ptr{Cint}, Cstring, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Ptr{UInt8}}, Ptr{Ptr{UInt8}}),
+                  pid, path, C_NULL, C_NULL, ptrs, envp)
+              err == 0 || return "posix_spawn error $err ($(Libc.strerror(err)))"
+              st = Ref{Cint}(0)
+              r = ccall(:waitpid, Cint, (Cint, Ptr{Cint}, Cint), pid[], st, 0)
+              return r == pid[] ? "spawned; wait status $(st[])" : "spawned; waitpid: $(Libc.strerror(Libc.errno()))"
+          end
+          println("raw /bin/echo: ", raw_spawn("/bin/echo", "raw echo"))
+          println("raw julia: ", raw_spawn(joinpath(Sys.BINDIR, "julia"), "--version"))
           ok = true
-          for cmd in (`echo host tools start`,
+          for cmd in (`echo host tools start`, `/bin/echo host tools start by path`,
                       `$(Base.julia_cmd()) --startup-file=no -e 'println("a nested julia starts")'`)
               try
                   print(read(cmd, String))
