@@ -576,7 +576,9 @@ function __artifact_str(__module__, artifacts_toml, name, path_tail, artifact_di
     # If not, try determining what went wrong:
     meta = artifact_meta(name, artifact_dict, artifacts_toml; platform)
     if meta !== nothing && get(meta, "lazy", false)
-        if LazyArtifacts isa Module && isdefined(LazyArtifacts, :ensure_artifact_installed)
+        # This runs in the world in which Artifacts was initialized, which may
+        # predate a LazyArtifacts loaded from source, so look in the latest one.
+        if LazyArtifacts isa Module && @invokelatest(isdefined(LazyArtifacts, :ensure_artifact_installed))
             if nameof(LazyArtifacts) in (:Pkg, :Artifacts, :PkgArtifacts)
                 Base.depwarn("using Pkg instead of using LazyArtifacts is deprecated", :var"@artifact_str", force=true)
             end

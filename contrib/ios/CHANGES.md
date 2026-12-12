@@ -315,6 +315,12 @@ merge has to look at even if it never builds for iOS:
   `parse_dl_name_version`.  That path is reached only when the build triplet
   has no libgfortran tag, as a build without a Fortran compiler's does, and
   there it made `HostPlatform()` throw.
+- `Artifacts` looks for `LazyArtifacts.ensure_artifact_installed` in the
+  latest world.  The lookup runs in the world `Artifacts` was initialized
+  in, which predates a `LazyArtifacts` loaded from source rather than from a
+  package image, so every lazy artifact failed with "package developers
+  must call `using LazyArtifacts`".  Stock Julia fails the same way with
+  `--compiled-modules=no`; iOS has no package images for it.
 - The `julia.h` include form.
 - The `deps/libsuitesparse.mk` `USE_GPL_LIBS=0` project subset and
   `$(build_shlibdir)` cleanup fix.
