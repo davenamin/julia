@@ -316,6 +316,15 @@ merge has to look at even if it never builds for iOS:
   for a generator it does not have and segfaulted: stock Julia does the same
   under `--compile=min`.  Now that code instance is marked to run in the
   interpreter, which `jl_interpret_opaque_closure` already could.
+- The interpreter (`interpreter.c`) calls a builtin's or intrinsic's C
+  function directly, as compiled code does, and passes other calls to
+  `jl_apply_generic_at` (`gf.c`) with the call expression as the call site.
+  `jl_apply_generic`'s call-site cache is keyed by the native return
+  address, the same one for every interpreted call, and never holds a
+  builtin's method, whose signature ends in `Vararg`; so nearly every
+  interpreted call hashed its argument types and searched the method cache.
+  Interpreted code runs a third to a half faster for it, and an `@test`,
+  whose two `ScopedValue` reads are interpreted on iOS, about 40%.
 - `exec_options` (`base/client.jl`) looks up `Distributed.process_opts`, and
   the other functions it calls in a module it has just loaded, with
   `@invokelatest`, in the world that defined them.  It looked them up in its
@@ -467,9 +476,11 @@ of `loading`) cannot run on a device.  The tier steps leave them out.  The
 sharded suite runs them, and since the simulator runs under macOS rules it
 gives them what a Unix host would: a `julia` at `<resources>/bin/julia`, the
 stock `cli/loader_exe.c` linked against `Julia.framework` and built only into
-that job's test resources; the host's `/usr/bin:/bin` on `PATH`, where the
-simulator's own names only its runtime root; and a short `TMPDIR`, since the
-simulator's is too long for a Unix socket path.  Whatever still fails is
+that job's test resources; the host's `/usr/bin:/bin` at the front of
+`PATH`, where the simulator's own names only its runtime root (the simulator
+sets `PATH` over one passed to `simctl spawn`, so they arrive as
+`IOS_HOST_PATH` and `ios_runtests.jl` puts them there); and a short `TMPDIR`,
+since the simulator's is too long for a Unix socket path.  Whatever still fails is
 reported, so the list of what does not work stays visible rather than implied.
 
 ## Known limitations
