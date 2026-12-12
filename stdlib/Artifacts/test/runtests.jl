@@ -270,6 +270,21 @@ end
     end
 end
 
+@testset "@artifact_str with a LazyArtifacts defined after Artifacts" begin
+    # The lookup runs in the world Artifacts was initialized in, which predates
+    # a LazyArtifacts loaded from source; that one must still install the artifact.
+    mktempdir() do tempdir
+        with_artifacts_directory(tempdir) do
+            anon = Module(:__anon__)
+            Core.eval(anon, :(module LazyArtifacts
+                ensure_artifact_installed(name, meta, artifacts_toml; platform) = $tempdir
+            end))
+            Core.eval(anon, :(using Artifacts))
+            @test Core.eval(anon, :(artifact"socrates")) == tempdir
+        end
+    end
+end
+
 @testset "`Artifacts.artifact_names` and friends" begin
     n = length(Artifacts.artifact_names)
     @test length(Base.project_names) == n
