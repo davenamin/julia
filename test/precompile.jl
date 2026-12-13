@@ -1239,17 +1239,20 @@ precompile_test_harness("precompiletools") do dir
     end
 end
 
-# without codegen, a package cache is still made, as a .ji without native code, code instances included
+# without codegen, a package cache is still made, as a .ji without native code, code instances included,
+# and loads whether the code run while making it was interpreted (--compile=min) or first given to codegen
 precompile_test_harness("package cache without codegen") do dir
-    write(joinpath(dir, "NoCodegenCache.jl"), "module NoCodegenCache\nf(x) = x + 1\nprecompile(f, (Int,))\nend\n")
+    write(joinpath(dir, "NoCodegenCache.jl"), "module NoCodegenCache\nf(x) = x + 1\nprecompile(f, (Int,))\nconst y = f(1)\nend\n")
     script = """
         pushfirst!(LOAD_PATH, $(repr(dir))); pushfirst!(DEPOT_PATH, $(repr(dir)))
         cachefile, ocachefile = Base.compilecache(Base.PkgId("NoCodegenCache"))
         using NoCodegenCache
-        print(Base.JLOptions().use_pkgimages, " ", isfile(cachefile), " ", ocachefile, " ", NoCodegenCache.f(1))
+        print(Base.JLOptions().use_pkgimages, " ", isfile(cachefile), " ", ocachefile, " ", NoCodegenCache.f(1), " ", NoCodegenCache.y)
         """
-    cmd = addenv(`$(Base.julia_cmd()) --compile=min --startup-file=no -e $script`, "JULIA_LOAD_CODEGEN_LIB" => "0")
-    @test readchomp(cmd) == "2 true nothing 2"
+    for compile in ("min", "yes")
+        cmd = addenv(`$(Base.julia_cmd()) --compile=$compile --startup-file=no -e $script`, "JULIA_LOAD_CODEGEN_LIB" => "0")
+        @test readchomp(cmd) == "2 true nothing 2 2"
+    end
 end
 
 # without codegen, a code instance of an external AbstractInterpreter runs, interpreted, the source given to the JIT for it

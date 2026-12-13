@@ -601,6 +601,12 @@ JL_DLLEXPORT jl_code_instance_t *jl_get_method_inferred(
                 return codeinst;
         }
     }
+    // A caller that gives no edges (the unspecialized code instance made when compiling a
+    // method gave no code, an opaque closure's wrapper) asks for one that depends on nothing.
+    // Give it empty edges, not none: a package cache saves it if its method is the package's,
+    // and validating the cache when it is loaded reads every code instance's edges.
+    if (edges == NULL)
+        edges = jl_emptysvec;
     codeinst = jl_new_codeinst(
         mi, owner, rettype, (jl_value_t*)jl_any_type, NULL, NULL,
         0, min_world, max_world, 0, jl_nothing, di, edges);
