@@ -345,6 +345,19 @@ merge has to look at even if it never builds for iOS:
   native code, answers that none was generated; it now does the same, so a
   package with `precompile` statements (Base64, StyledStrings, the packages
   of `test/precompile.jl`) can be cached.
+- Without codegen, a code instance that an external `AbstractInterpreter`
+  made, and whose source it gave the JIT (`jl_add_codeinst_to_jit`), runs
+  that source in the interpreter.  `codegen-stubs.c`'s
+  `jl_compile_codeinst` fallback gives it `jl_fptr_interpret_call` as its
+  `invoke`, and `jl_fptr_interpret_call` takes such a code instance's own
+  source rather than its method's, which it was not made from (an ABI
+  override even takes other arguments).  The fallback did nothing, and
+  `invoke` with such a code instance, or an `:invoke` of one in its
+  interpreter's code, threw "Failed to invoke or compile external codeinst":
+  `Compiler/abioverride`, `Compiler/AbstractInterpreter`'s `InvokeInterp`,
+  and CompilerDevTools, whose interpreter runs everything this way, all
+  failed on it.  Code instances of the native cache are left as they were,
+  for the caller to interpret their method instance.
 - Lowering (`ast.scm`, `jlfrontend.scm`) keeps a generated function body's
   gensyms clear of its argument names.  Gensyms are reused from one top-level
   expression to the next, and an unnamed argument of a method with optional

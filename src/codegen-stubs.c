@@ -176,9 +176,16 @@ JL_DLLEXPORT void jl_generate_fptr_for_unspecialized_fallback(jl_code_instance_t
 
 JL_DLLEXPORT int jl_compile_codeinst_fallback(jl_code_instance_t *unspec)
 {
-    // Do nothing. The caller will notice that we failed to provide an ->invoke and trigger
-    // appropriate fallbacks.
-    return 0;
+    // A code instance of the native cache is left without an ->invoke: the caller notices
+    // and interprets its method instance instead. One that an external AbstractInterpreter
+    // made has no such fallback, so once its source has been given to the JIT (which
+    // jl_emit_codeinst_to_jit_fallback keeps in ->inferred), the interpreter runs that.
+    if (unspec->owner == jl_nothing || jl_atomic_load_relaxed(&unspec->invoke) != NULL)
+        return 0;
+    if (!jl_is_code_info(jl_atomic_load_relaxed(&unspec->inferred)))
+        return 0;
+    jl_callptr_t expected = NULL;
+    return jl_atomic_cmpswap(&unspec->invoke, &expected, &jl_fptr_interpret_call);
 }
 
 JL_DLLEXPORT void jl_emit_codeinst_to_jit_fallback(jl_code_instance_t *codeinst, jl_code_info_t *src)

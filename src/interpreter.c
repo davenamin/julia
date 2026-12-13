@@ -964,7 +964,11 @@ jl_value_t *NOINLINE jl_fptr_interpret_call(jl_value_t *f, jl_value_t **args, ui
     jl_task_t *ct = jl_current_task;
     size_t world = ct->world_age;
     jl_code_info_t *src = NULL;
-    jl_value_t *code = jl_code_or_ci_for_interpreter(mi, world);
+    // A code instance of an external AbstractInterpreter is run from its own source
+    // (see jl_compile_codeinst_fallback): the method instance's is not what it was made from.
+    jl_value_t *code = codeinst->owner != jl_nothing &&
+                       jl_is_code_info(jl_atomic_load_relaxed(&codeinst->inferred)) ?
+        (jl_value_t*)codeinst : jl_code_or_ci_for_interpreter(mi, world);
     jl_code_instance_t *ci = NULL;
     if (jl_is_code_instance(code)) {
         ci = (jl_code_instance_t*)code;
