@@ -99,9 +99,10 @@ void julia_ios_set_paths(const char *resources_path,
 
     // Depot = where Pkg looks for packages/<Name>/<HASH7>/ and
     // artifacts/<sha>/.  The bundled depot lives at the resources root (not
-    // under share/julia), so this must be set explicitly (the BINDIR-relative
-    // depot default would point at <resources>/share/julia).  No trailing
-    // ':' — that would also search ~/.julia, which doesn't exist on iOS.
+    // under share/julia); on iOS that is also what Base appends for an empty
+    // entry in JULIA_DEPOT_PATH (base/initdefs.jl).  It is set explicitly,
+    // with no trailing ':', because an unset JULIA_DEPOT_PATH would also
+    // search ~/.julia, which doesn't exist on iOS.
     //
     // The app bundle is READ-ONLY on device.  Julia treats the FIRST depot
     // entry as the writable one — Scratch.jl spaces (<depot>/scratchspaces),
