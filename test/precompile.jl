@@ -1252,6 +1252,46 @@ precompile_test_harness("package cache without codegen") do dir
     @test readchomp(cmd) == "2 true nothing 2"
 end
 
+# without codegen, a code instance of an external AbstractInterpreter runs, interpreted, the source given to the JIT for it
+precompile_test_harness("external code instance without codegen") do dir
+    write(joinpath(dir, "ExternalCINoCodegen.jl"),
+          """
+          module ExternalCINoCodegen
+          struct Owner end
+          myplus(x::Int, y::Int) = x + y
+          function external_ci()
+              src = only(code_typed(myplus, (Int, Int)))[1]::Core.CodeInfo
+              (src.code[1]::Expr).args[3] = 100
+              mi = src.parent::Core.MethodInstance
+              ci = ccall(:jl_new_codeinst, Ref{Core.CodeInstance},
+                         (Any, Any, Any, Any, Any, Any, Int32, UInt, UInt, UInt32, Any, Any, Any),
+                         mi, Owner(), Int, Any, nothing, nothing, Int32(0), src.min_world, typemax(UInt),
+                         UInt32(0), nothing, src.debuginfo, src.edges)
+              ccall(:jl_mi_cache_insert, Cvoid, (Any, Any), mi, ci)
+              ccall(:jl_add_codeinst_to_jit, Cvoid, (Any, Any), ci, src)
+              return ci
+          end
+          run_external() = invoke(myplus, external_ci(), 1, 2)
+          llvm_version() = ccall(:jl_get_LLVM_VERSION, UInt32, ())
+          precompile(run_external, ())
+          precompile(llvm_version, ())
+          end
+          """)
+    if iszero(ccall(:jl_get_LLVM_VERSION, UInt32, ()))
+        M = Base.require(Main, :ExternalCINoCodegen)
+        @test Base.invokelatest(M.run_external) == 101
+    elseif Base.JLOptions().use_pkgimages == 1
+        Base.compilecache(Base.PkgId("ExternalCINoCodegen"))
+        script = """
+            pushfirst!(LOAD_PATH, $(repr(dir))); pushfirst!(DEPOT_PATH, $(repr(first(DEPOT_PATH))))
+            using ExternalCINoCodegen
+            print(ExternalCINoCodegen.llvm_version(), " ", ExternalCINoCodegen.run_external())
+            """
+        cmd = addenv(`$(Base.julia_cmd()) --startup-file=no -e $script`, "JULIA_LOAD_CODEGEN_LIB" => "0")
+        @test readchomp(cmd) == "0 101"
+    end
+end
+
 # `@cfunction` must be able to re-enter the interpreter as needed, even if codegen is not available
 precompile_test_harness("cfunction without codegen") do dir
     write(joinpath(dir, "CFunc61949A.jl"),
