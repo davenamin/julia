@@ -336,7 +336,13 @@ package_runtime_resources() {
     #                      use for them, so only this tree carries them.  The
     #                      slice's own generated files (build_h.jl and the
     #                      like) go over the source tree's, which the host
-    #                      build made.
+    #                      build made.  share/julia/Compiler is hard links to
+    #                      Compiler/, so the two are the same files, as in an
+    #                      install, where the Compiler tests' package is the
+    #                      installed one: the Compiler package stands in for
+    #                      the sysimage's copy only when it is that file
+    #                      (Compiler/src/Compiler.jl), which
+    #                      Compiler/special_loading checks.
     if [[ "${IOS_STAGE_TESTS:-0}" == "1" ]]; then
         cp -RL "$JULIA_SRC/test" "$out/test"
         cp "$SCRIPT_DIR/ios_runtests.jl" "$out/test/ios_runtests.jl"
@@ -345,7 +351,8 @@ package_runtime_resources() {
         for part in Project.toml src test extras; do
             cp -RL "$JULIA_SRC/Compiler/$part" "$out/Compiler/$part"
         done
-        cp -RL "$out/Compiler" "$out/share/julia/Compiler"
+        (cd "$out" && find Compiler -type d -exec mkdir -p share/julia/{} \; &&
+                      find Compiler -type f -exec ln {} share/julia/{} \;)
         cp -RL "$JULIA_SRC/base" "$out/share/julia/base"
         if compgen -G "$SIM_BUILDDIR/base/*.jl" > /dev/null; then
             cp -L "$SIM_BUILDDIR"/base/*.jl "$out/share/julia/base/"
