@@ -281,12 +281,22 @@ def cmd_partition(a):
 SUMMARY_ROW_RE = re.compile(r"^\s*\S.*\|\s")
 
 
-def excerpt(text, limit=400, tail=12):
+def clip(line, width):
+    """A line cut to `width` characters, saying how many it lost."""
+    if len(line) <= width:
+        return line
+    return line[:width] + " [... %d more characters ...]" % (len(line) - width)
+
+
+def excerpt(text, limit=400, tail=12, width=3000):
     """The failing log from its first error on, without the Test Summary
     table's per-testset rows, which are most of its length and say nothing
     the result counts do not.  Long, because the job log is the one copy that
-    can be read without downloading the shard's artifact."""
-    lines = text.splitlines()
+    can be read without downloading the shard's artifact.  Lines are cut to
+    `width` characters: an `Evaluated:` line can hold a whole printed value
+    (Profile's prints a profile of 25,000), and a few such lines would
+    otherwise fill the excerpt's 60,000 before the failures after them."""
+    lines = [clip(l, width) for l in text.splitlines()]
     start = next((i for i, l in enumerate(lines) if EXCERPT_START_RE.search(l)),
                  max(0, len(lines) - limit))
     kept, in_summary = [], False
