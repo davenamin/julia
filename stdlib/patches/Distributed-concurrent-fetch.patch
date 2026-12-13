@@ -1,0 +1,56 @@
+--- a/src/remotecall.jl
++++ b/src/remotecall.jl
+@@ -28,11 +28,12 @@
+     id::Int
+     lock::ReentrantLock
+     @atomic v::Union{Some{Any}, Nothing}
++    @atomic fetching::Int  # fetches from the owner in progress, see `fetch(::Future)`
+ 
+     Future(w::Int, rrid::RRID, v::Union{Some, Nothing}=nothing) =
+-        (r = new(w,rrid.whence,rrid.id,ReentrantLock(),v); return test_existing_ref(r))
++        (r = new(w,rrid.whence,rrid.id,ReentrantLock(),v,0); return test_existing_ref(r))
+ 
+-    Future(t::NTuple{4, Any}) = new(t[1],t[2],t[3],ReentrantLock(),t[4])  # Useful for creating dummy, zeroed-out instances
++    Future(t::NTuple{4, Any}) = new(t[1],t[2],t[3],ReentrantLock(),t[4],0)  # Useful for creating dummy, zeroed-out instances
+ end
+ 
+ """
+@@ -616,12 +617,36 @@
+             v_local = fetch(rv.c)
+         end
+     else
+-        v_local = call_on_owner(fetch_ref, r)
++        # The fetch that caches the value deletes the owner's reference to it, and the
++        # owner answers a fetch that reaches it after that with a new, empty reference,
++        # which nothing fills.  Concurrent fetches of one Future each find the cache empty
++        # and ask the owner, and the first answer can come back, and the reference be
++        # deleted, while a later request is still on its way.  So the fetches asking the
++        # owner are counted, each from before it looks at the cache, and the last of them
++        # to finish deletes the reference.
++        @atomic r.fetching += 1
++        try
++            v_cache = @atomic r.v
++            if v_cache === nothing
++                v_local = call_on_owner(fetch_ref, r)
++                v_old, status = @lock r.lock begin
++                    @atomicreplace r.v nothing => Some(v_local)
++                end
++                # remote calls getting the value from `call_on_owner` used to return the value directly
++                # without wrapping it in `Some(x)`, which `something(Some(v_local))` still does
++                v_cache = status ? Some(v_local) : v_old
++            end
++        finally
++            if (@atomic r.fetching -= 1) == 0 && (@atomic r.v) !== nothing
++                send_del_client(r)
++            end
++        end
++        return something(v_cache)
+     end
+ 
+     v_cache = @atomic r.v
+ 
+-    if v_cache === nothing # call_on_owner case
++    if v_cache === nothing # put! by another process, which does not cache the value here
+         v_old, status = @lock r.lock begin
+             @atomicreplace r.v nothing => Some(v_local)
+         end
