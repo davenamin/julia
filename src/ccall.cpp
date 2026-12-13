@@ -325,6 +325,13 @@ static GlobalVariable *emit_plt_thunk(
             if (!attrs.hasAttrSomewhere(Attribute::ByVal))
                 ret->setTailCallKind(CallInst::TCK_MustTail);
         }
+        else if (ctx.emission_context.TargetTriple.isAArch64()) {
+            // Still a tail call wherever the target can make one, so that the first
+            // call through the thunk does not leave a frame of its own: a caller that
+            // skips its own frames by count, as `backtrace()` does, would skip the
+            // thunk's instead.
+            ret->setTailCallKind(CallInst::TCK_Tail);
+        }
         if (functype->getReturnType() == getVoidTy(irbuilder.getContext())) {
             irbuilder.CreateRetVoid();
         }

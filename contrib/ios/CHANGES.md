@@ -435,6 +435,14 @@ merge has to look at even if it never builds for iOS:
   "top-level scope", so every interpreted method frame printed as top-level
   code.  This is stock Julia's behaviour under `--compile=min`, and iOS
   interprets everything not baked into the sysimage.
+- A `ccall` thunk (`emit_plt_thunk`, `ccall.cpp`) built for AArch64 Darwin
+  marks its call `tail`.  Elsewhere the call is `musttail`, which LLVM
+  rejected there (JuliaLang/julia#44107), so the thunk kept a frame of its
+  own the first time it was called, before it fills in its slot.
+  `backtrace()` skips its own frame by count, and so on Apple silicon (macOS
+  as much as iOS) the first `backtrace()` in a process skipped the thunk
+  instead and listed itself.  `tail` is a hint LLVM may ignore; on AArch64 it
+  makes the thunk end in a branch.
 - `BinaryPlatforms.detect_libgfortran_version` returns `nothing` when no
   libgfortran is loaded, as documented, instead of passing `nothing` on to
   `parse_dl_name_version`.  That path is reached only when the build triplet
