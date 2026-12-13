@@ -326,6 +326,17 @@ package_runtime_resources() {
     #                      manifest names the Compiler package at "../..".
     #                      Not on the load path, so Compiler's own tests still
     #                      exercise the compiler they would otherwise.
+    #   share/julia/base,  The sources of Base and of the Compiler in the
+    #   share/julia/Compiler  sysimage, where an installed Julia keeps them.
+    #                      Base names a method's file under
+    #                      Sys.BINDIR/../share/julia (Base.find_source_file,
+    #                      functionloc, the method links in `methods`, the
+    #                      @Base and @Compiler short paths Profile prints),
+    #                      and tests read the files it names.  An app has no
+    #                      use for them, so only this tree carries them.  The
+    #                      slice's own generated files (build_h.jl and the
+    #                      like) go over the source tree's, which the host
+    #                      build made.
     if [[ "${IOS_STAGE_TESTS:-0}" == "1" ]]; then
         cp -RL "$JULIA_SRC/test" "$out/test"
         cp "$SCRIPT_DIR/ios_runtests.jl" "$out/test/ios_runtests.jl"
@@ -334,6 +345,16 @@ package_runtime_resources() {
         for part in Project.toml src test extras; do
             cp -RL "$JULIA_SRC/Compiler/$part" "$out/Compiler/$part"
         done
+        cp -RL "$out/Compiler" "$out/share/julia/Compiler"
+        cp -RL "$JULIA_SRC/base" "$out/share/julia/base"
+        if compgen -G "$SIM_BUILDDIR/base/*.jl" > /dev/null; then
+            cp -L "$SIM_BUILDDIR"/base/*.jl "$out/share/julia/base/"
+        fi
+        rm -f "$out/share/julia/base/version_git.sh" \
+              "$out/share/julia/base"/*/source-extracted \
+              "$out/share/julia/base"/*/build-configured \
+              "$out/share/julia/base"/*/build-compiled \
+              "$out/share/julia/base"/*/build-checked
         echo "    staged the test suite (IOS_STAGE_TESTS=1)"
     fi
 

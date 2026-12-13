@@ -574,6 +574,18 @@ its `julia` and those caches, `simulator-runtests` turns precompilation back
 on.  An app's resources carry neither, and the job takes both out again for
 the self-test and tier steps that follow.
 
+Two more things an install has and an app does not go only into that test
+tree, and come out again with the rest.  One is the sources of Base and of
+the sysimage's Compiler, at `share/julia/base` and `share/julia/Compiler`.
+Base names a method's file there (`functionloc`, the method links in
+`methods`, the `@Base` short paths `Profile` prints), and tests read the files
+it names.  The other is the C libraries that `test/ccall.jl` and Libdl's
+tests call (`libccalltest`, `libccalllazyfoo`, `libccalllazybar`).  They are
+built for the simulator as `src/Makefile` builds them and put beside
+`libjulia-internal`, where an install keeps them and where Libdl's tests
+look.  The harness and the test `julia` have that directory as an rpath, as
+`libjulia-internal` has in an install, so a bare `"libccalltest"` opens it.
+
 Whatever still fails is reported, so the list of what does not work stays
 visible rather than implied.
 
