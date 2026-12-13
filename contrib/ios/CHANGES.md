@@ -278,11 +278,13 @@ directory is separate from `deps/patches/` because the two namespaces overlap
   mode, looks for stdlib caches.
 - `base/process.jl` — on iOS a child given an environment of its own
   (`setenv`, `addenv(…; inherit=false)`, `Cmd(…; env)`) keeps this process's
-  `DYLD_*` variables that the environment does not set.  A process in the
-  simulator does not start without the simulator's `DYLD_ROOT_PATH`, so
-  without this a test that runs `bin/julia` with a replaced environment
-  could not start it.  An app on a device cannot spawn and has no `DYLD_*`
-  variables, so nothing changes there.
+  `DYLD_*` and `SIMULATOR_*` variables that the environment does not set.  A
+  process in the simulator does not start without the simulator's
+  `DYLD_ROOT_PATH`, and is killed as it starts without `SIMULATOR_ROOT` and
+  `SIMULATOR_SHARED_RESOURCES_DIRECTORY`, so without this a test that runs
+  `bin/julia` with a replaced environment could not start it.  An app on a
+  device cannot spawn and has neither kind of variable, so nothing changes
+  there.
 
 ## Standard library
 

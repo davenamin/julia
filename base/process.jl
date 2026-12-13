@@ -97,12 +97,14 @@ function as_cpumask(cpus::Vector{UInt16})
 end
 
 # A process in the iOS simulator starts only with the simulator's `DYLD_*`
-# variables (`DYLD_ROOT_PATH` above all), so a child given an environment of its
-# own keeps those of this process that the environment does not set.
-function carry_dyld_env(env::Vector{String})
+# variables (`DYLD_ROOT_PATH` above all) and its `SIMULATOR_*` ones
+# (`SIMULATOR_ROOT` and `SIMULATOR_SHARED_RESOURCES_DIRECTORY`; without them it
+# is killed as it starts), so a child given an environment of its own keeps
+# those of this process that the environment does not set.
+function carry_simulator_env(env::Vector{String})
     extra = String[]
     for (k, v) in ENV
-        startswith(k, "DYLD_") || continue
+        startswith(k, "DYLD_") || startswith(k, "SIMULATOR_") || continue
         any(e -> startswith(e, k * "="), env) && continue
         push!(extra, k * "=" * v)
     end
@@ -128,7 +130,7 @@ end
         disassociate_julia_struct(handle)
         (; exec, flags, env, dir, uid, gid) = cmd
         if IOS && env !== nothing
-            env = carry_dyld_env(env)
+            env = carry_simulator_env(env)
         end
         flags ⊻= UV_PROCESS_WINDOWS_DISABLE_EXACT_NAME # libuv inverts the default for this, so flip this bit now
         if uid !== nothing
