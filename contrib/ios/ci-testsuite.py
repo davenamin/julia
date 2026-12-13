@@ -62,6 +62,10 @@ EXCERPT_START_RE = re.compile(
     r"^\S.*\s{2}ERROR\s{3}|^ERROR:|signal \(\d+\)|LoadError|InitError|"
     r"simulator-runtests: FAILED")
 
+# A failed or errored @test, and where.
+FAILURE_SITE_RE = re.compile(
+    r"(Test Failed|Error During Test) at (\S+)|(Got exception outside of a @test)")
+
 STATUSES = ("pass", "fail", "error", "missing", "crash", "timeout", "not-run", "lost")
 
 
@@ -288,6 +292,27 @@ def clip(line, width):
     return line[:width] + " [... %d more characters ...]" % (len(line) - width)
 
 
+def failure_sites(lines, most=80):
+    """Each place a test failed or errored, with how often, in the order they
+    first did: for an excerpt that had to be cut, whose head can be one site
+    repeated (loading's CacheFlags loop runs 144 child processes) and whose
+    other sites are then only in the shard's artifact."""
+    counts = {}
+    for line in lines:
+        m = FAILURE_SITE_RE.search(line)
+        if m:
+            site = "%s at %s" % (m[1], m[2]) if m[1] else m[3]
+            counts[site] = counts.get(site, 0) + 1
+    if not counts:
+        return []
+    out = ["Where tests failed or errored (%d places; the excerpt below is cut):"
+           % len(counts)]
+    out += ["  %5dx %s" % (n, site) for site, n in list(counts.items())[:most]]
+    if len(counts) > most:
+        out.append("  [... %d more places ...]" % (len(counts) - most))
+    return out + [""]
+
+
 def excerpt(text, limit=400, tail=12, width=3000):
     """The failing log from its first error on, without the Test Summary
     table's per-testset rows, which are most of its length and say nothing
@@ -310,7 +335,8 @@ def excerpt(text, limit=400, tail=12, width=3000):
         in_summary = False
         kept.append(line)
     if len(kept) > limit:
-        kept = (kept[:limit - tail]
+        kept = (failure_sites(kept)
+                + kept[:limit - tail]
                 + ["  [... %d more lines; full log in the shard's artifact ...]"
                    % (len(kept) - limit)]
                 + kept[-tail:])
