@@ -340,6 +340,11 @@ merge has to look at even if it never builds for iOS:
   `Base.compilecache` asked for an image, and the process compiling it died
   writing the object file (`jl_create_native_fallback: not available`), so
   no package could be precompiled; tests that make a cache all failed.
+  Writing the `.ji` then asks `jl_get_function_id` about each code instance
+  it saves, and `codegen-stubs.c`'s fallback threw where codegen, given no
+  native code, answers that none was generated; it now does the same, so a
+  package with `precompile` statements (Base64, StyledStrings, the packages
+  of `test/precompile.jl`) can be cached.
 - Lowering (`ast.scm`, `jlfrontend.scm`) keeps a generated function body's
   gensyms clear of its argument names.  Gensyms are reused from one top-level
   expression to the next, and an unnamed argument of a method with optional

@@ -242,7 +242,12 @@ JL_DLLEXPORT jl_value_t *jl_dump_fptr_asm_fallback(uint64_t fptr, char emit_mc, 
 JL_DLLEXPORT jl_value_t *jl_dump_function_asm_fallback(jl_llvmf_dump_t* dump, char emit_mc, const char* asm_variant, const char *debuginfo, char binary, char raw) UNAVAILABLE
 
 JL_DLLEXPORT void jl_get_function_id_fallback(void *native_code, jl_code_instance_t *ncode,
-        int32_t *func_idx, int32_t *specfunc_idx) UNAVAILABLE
+        int32_t *func_idx, int32_t *specfunc_idx)
+{
+    // Without codegen there is no native code, so no function was generated
+    // for ncode: leave the ids alone, as codegen does when given no native code.
+    // Writing a .ji cache asks this of every code instance it saves.
+}
 
 
 JL_DLLEXPORT void *jl_get_llvm_function_fallback(void *native_code, uint32_t idx) UNAVAILABLE
