@@ -345,6 +345,17 @@ merge has to look at even if it never builds for iOS:
   native code, answers that none was generated; it now does the same, so a
   package with `precompile` statements (Base64, StyledStrings, the packages
   of `test/precompile.jl`) can be cached.
+- `jl_get_method_inferred` (`gf.c`) gives the code instance it makes empty
+  edges when its caller gives none.  Where compiling a method instance yields
+  no code, which without codegen is every time, `jl_compile_method_internal`
+  falls back to one for the unspecialized method instance, valid in every
+  world and made with no edges.  A package cache saves it when the method is
+  the package's, and validating the cache on loading (`verify_method` in
+  `Compiler/src/reinfer.jl`) reads every saved code instance's edges, so the
+  load threw `UndefRefError` for any package that ran its own code while it
+  was precompiled: REPL's dependencies, so no REPL could be loaded from a
+  fresh depot.  Given the `jl_get_function_id` fallback above, stock Julia
+  does the same with `JULIA_LOAD_CODEGEN_LIB=0 --pkgimages=no`.
 - Without codegen, a code instance that an external `AbstractInterpreter`
   made, and whose source it gave the JIT (`jl_add_codeinst_to_jit`), runs
   that source in the interpreter.  `codegen-stubs.c`'s
