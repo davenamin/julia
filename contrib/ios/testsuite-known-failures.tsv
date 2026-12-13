@@ -114,6 +114,17 @@ SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:95	interpreter	an @alloc
 SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:99	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:142	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:147	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:166	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:171	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:219	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:224	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:229	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:282	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:287	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:292	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:367	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:387	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/sparsematrix_ops.jl:615	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 SparseArrays	timeout	slow	outlives the 150-minute limit interpreted
 TOML	stdlib/TOML/test/toml_test.jl:8 (outside @test, from stdlib/TOML/test/utils/utils.jl:37)	not-shipped	unpacks its test data with the 7z executable: iOS ships no build of it
 Unicode	stdlib/Unicode/test/runtests.jl:288	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
