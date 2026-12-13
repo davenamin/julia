@@ -57,7 +57,7 @@ Almost every change is conditional on `IOS=1` in the build or on the
 | `deps/patches/libgit2-ios-openssl-sectrust.patch` | Verifies libgit2 OpenSSL TLS peer certificates with Apple `SecTrustEvaluateWithError` on iOS (replacing deprecated SecureTransport). |
 | `deps/tools/objconv-fix-alignment.sh` | Wrapper for the OpenBLAS ILP64 symbol-suffixing step; restores the archive member alignment Apple's linker requires. |
 | `stdlib/patches/Downloads-ios-precompile-guard.patch` | Guards `Downloads.jl`'s top-level precompile workload with `Base.generating_output()` so `using Pkg` / `using Downloads` avoids unnecessary load-time work when loaded from source. |
-| `stdlib/patches/Pkg-spawn-free-gzip.patch` | In-process gzip and zstd decompression for Pkg. |
+| `stdlib/patches/Pkg-spawn-free-gzip.patch` | In-process gzip and zstd decompression for Pkg; its precompile workloads run only where it can spawn. |
 | `stdlib/patches/LinearAlgebra-ios-accelerate.patch` | Forwards Apple's Accelerate over OpenBLAS on iOS. |
 | `stdlib/patches/LinearAlgebra-lapack-min-workspace.patch` | Clamps every LAPACK workspace size queried by the wrappers to at least 1. |
 | `stdlib/patches/Distributed-concurrent-fetch.patch` | Keeps one of several concurrent `fetch`es of a `Future` from waiting forever on the value's owner. |
@@ -273,7 +273,9 @@ directory is separate from `deps/patches/` because the two namespaces overlap
   decompresses gzip (zlib via `Zlib_jll`) and zstd (libzstd via `Zstd_jll`)
   in-process when no process can be spawned.  Creating archives, and reading
   other formats (`xz`, `bzip2`, `lz4`), still need a subprocess and fail with
-  an error that says so.
+  an error that says so.  Pkg's precompile workload and its REPL extension's
+  pack a registry with `7z`, so they run only where Pkg can spawn; elsewhere
+  caching Pkg failed with "could not spawn `7z`".
 - `stdlib/patches/LinearAlgebra-ios-accelerate.patch` — adds
   `BLAS.forward_accelerate!` and `BLAS.report`, and forwards Accelerate over
   OpenBLAS when LinearAlgebra loads on iOS.  OpenBLAS remains the complete

@@ -1034,6 +1034,13 @@ jobs:
               any(endswith(".ji"), files) && push!(made, basename(root))
           end
           println(length(made), " caches in ", round(Int, t), " s: ", join(sort!(made), " "))
+          # A stdlib with neither a cache nor a place in the sysimage is
+          # precompiled again by every test set that loads it.
+          deps = get(Base.parsed_toml(Base.active_project()), "deps", Dict{String,Any}())
+          absent = sort!([name for (name, uuid) in deps
+                          if !(name in made) && !Base.in_sysimage(Base.PkgId(Base.UUID(uuid), name))])
+          isempty(absent) || println("::warning title=Stdlib caches::No cache for ", join(absent, ", "),
+                                     "; the test sets that load them precompile them first")
           EOF
           xcrun simctl spawn "$SIM_UDID" "$PWD/ios-out/julia-runtime-resources/bin/julia" \
               -J "$PWD/build-ios-sim/install/Frameworks/JuliaSysimage.framework/JuliaSysimage" \
