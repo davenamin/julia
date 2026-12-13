@@ -1,0 +1,245 @@
+# Failure sites known to fail in the IOS_CODEGEN=0 simulator test suite, and why.
+#
+# contrib/ios/ci-testsuite.py reads this.  A test that fails only at sites
+# listed here for it does not fail the job; one that fails anywhere else does,
+# and so does any test that is missing, not run or lost.  A listed site that a
+# test runs past without failing is reported, so that this list does not
+# outlive its failures.
+#
+# Columns, tab-separated: test, site, kind, why.
+#
+#   test  The name choosetests gives it (`loading`, `LinearAlgebra/matmul`).
+#   site  A failed or errored @test's file:line, with the file named as the
+#         repository names it (test/, Compiler/test/, stdlib/<Pkg>/test/).
+#         An exception outside any @test is named by where it got out (a
+#         testset, or the test file's top-level expression) and the innermost
+#         frame of its stack in the tests.  `timeout`, `crash` and `error` are
+#         sites of their own.  The report lists every site it saw that is not
+#         here, in this form.
+#   kind  What would have to change for it to pass:
+#           codegen      needs native code generation
+#           interpreter  a difference interpreting rather than compiling makes
+#           pkgimages    needs package images, which need codegen
+#           not-shipped  a library or executable iOS has no build of
+#           ios          iOS itself: its packaging, file system or process rules
+#           simulator    the simulator's process environment
+#           slow         outlives the time limit interpreted, though it does not hang
+#           upstream     fails the same way in stock Julia
+#   why   What fails, and the evidence for the kind.
+#
+# Only failures whose cause is known go here.  "stock --compile=min agrees"
+# means stock Julia 1.13.5 run with --compile=min, which interprets the same
+# code, fails the same site.
+Compiler/codegen	Compiler/test/codegen.jl:36	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:124 (outside @test, from Compiler/test/codegen.jl:25)	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:126	codegen	code_llvm/code_native, which need the code generator
+Compiler/inference	Compiler/test/inference.jl:3 (outside @test)	codegen	code_llvm/code_native, which need the code generator; stops the rest of the file
+Compiler/inline	Compiler/test/inline.jl:330	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+Compiler/inline	Compiler/test/inline.jl:331	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+Compiler/inline	Compiler/test/inline.jl:1446	interpreter	counts finalizers that optimized code inlines at the end of an object's life; interpreted, they run only when the GC collects
+Compiler/inline	Compiler/test/inline.jl:1479	interpreter	counts finalizers that optimized code inlines at the end of an object's life; interpreted, they run only when the GC collects
+Compiler/inline	Compiler/test/inline.jl:1499	interpreter	counts finalizers that optimized code inlines at the end of an object's life; interpreted, they run only when the GC collects
+Compiler/inline	Compiler/test/inline.jl:1519	interpreter	counts finalizers that optimized code inlines at the end of an object's life; interpreted, they run only when the GC collects
+Compiler/inline	Compiler/test/inline.jl:1540	interpreter	counts finalizers that optimized code inlines at the end of an object's life; interpreted, they run only when the GC collects
+Compiler/inline	Compiler/test/inline.jl:1560	interpreter	counts finalizers that optimized code inlines at the end of an object's life; interpreted, they run only when the GC collects
+Compiler/inline	Compiler/test/inline.jl:1579	interpreter	counts finalizers that optimized code inlines at the end of an object's life; interpreted, they run only when the GC collects
+Compiler/inline	Compiler/test/inline.jl:1605	interpreter	counts finalizers that optimized code inlines at the end of an object's life; interpreted, they run only when the GC collects
+Compiler/inline	Compiler/test/inline.jl:2129	interpreter	counts finalizers that optimized code inlines at the end of an object's life; interpreted, they run only when the GC collects
+Compiler/inline	Compiler/test/inline.jl:2296	codegen	Base.Experimental.@force_compile
+Compiler/inline	Compiler/test/inline.jl:2341	interpreter	the interpreter runs an optional generator's fallback body, not the generator (jl_code_or_ci_for_interpreter, as upstream)
+Compiler/inline	Compiler/test/inline.jl:2342	interpreter	the interpreter runs an optional generator's fallback body, not the generator (jl_code_or_ci_for_interpreter, as upstream)
+Compiler/invalidation	Compiler/test/invalidation.jl:153	interpreter	expects code instances from compiling an AbstractInterpreter's code (stock --compile=min agrees)
+Compiler/invalidation	Compiler/test/invalidation.jl:154	interpreter	expects code instances from compiling an AbstractInterpreter's code (stock --compile=min agrees)
+Compiler/invalidation	Compiler/test/invalidation.jl:157	interpreter	expects code instances from compiling an AbstractInterpreter's code (stock --compile=min agrees)
+Compiler/invalidation	Compiler/test/invalidation.jl:252	interpreter	expects code instances from compiling an AbstractInterpreter's code (stock --compile=min agrees)
+Compiler/invalidation	Compiler/test/invalidation.jl:253	interpreter	expects code instances from compiling an AbstractInterpreter's code (stock --compile=min agrees)
+Compiler/invalidation	Compiler/test/invalidation.jl:256	interpreter	expects code instances from compiling an AbstractInterpreter's code (stock --compile=min agrees)
+Compiler/invalidation	Compiler/test/invalidation.jl:312	interpreter	expects code instances from compiling an AbstractInterpreter's code (stock --compile=min agrees)
+Compiler/invalidation	Compiler/test/invalidation.jl:313	interpreter	expects code instances from compiling an AbstractInterpreter's code (stock --compile=min agrees)
+Compiler/invalidation	Compiler/test/invalidation.jl:316	interpreter	expects code instances from compiling an AbstractInterpreter's code (stock --compile=min agrees)
+Compiler/invalidation	Compiler/test/invalidation.jl:364	codegen	--trace-compile lists what is compiled, and nothing is
+Compiler/invalidation	Compiler/test/invalidation.jl:365	codegen	--trace-compile lists what is compiled, and nothing is
+Compiler/irpasses	Compiler/test/irpasses.jl:308	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+CompilerSupportLibraries_jll	stdlib/CompilerSupportLibraries_jll/test/runtests.jl:6	not-shipped	libgcc_s, libgfortran, libstdc++ and libgomp: iOS ships no build of it
+CompilerSupportLibraries_jll	stdlib/CompilerSupportLibraries_jll/test/runtests.jl:7	not-shipped	libgcc_s, libgfortran, libstdc++ and libgomp: iOS ships no build of it
+CompilerSupportLibraries_jll	stdlib/CompilerSupportLibraries_jll/test/runtests.jl:8	not-shipped	libgcc_s, libgfortran, libstdc++ and libgomp: iOS ships no build of it
+CompilerSupportLibraries_jll	stdlib/CompilerSupportLibraries_jll/test/runtests.jl:9	not-shipped	libgcc_s, libgfortran, libstdc++ and libgomp: iOS ships no build of it
+FileWatching	stdlib/FileWatching/test/runtests.jl:187	ios	libuv watches folders with kqueue on iOS (FSEvents is macOS only), which names the folder, not the file
+InteractiveUtils	stdlib/InteractiveUtils/test/highlighting.jl:46 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:553	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:557	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:561	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:574	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:578	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:582	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:655 (outside @test, from stdlib/InteractiveUtils/test/runtests.jl:665)	codegen	code_llvm/code_native, which need the code generator
+LLD_jll	stdlib/LLD_jll/test/runtests.jl:6	not-shipped	the lld executable: iOS ships no build of it
+LLD_jll	stdlib/LLD_jll/test/runtests.jl:8	not-shipped	the lld executable: iOS ships no build of it
+Libdl	stdlib/Libdl/test/runtests.jl:18	ios	libjulia-internal ships as libjulia-internal.framework/libjulia-internal, with no .dylib name
+LinearAlgebra/bidiag	stdlib/LinearAlgebra/test/bidiag.jl:1243	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+LinearAlgebra/bidiag	stdlib/LinearAlgebra/test/bidiag.jl:1244	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+LinearAlgebra/cholesky	stdlib/LinearAlgebra/test/cholesky.jl:709	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+LinearAlgebra/cholesky	stdlib/LinearAlgebra/test/cholesky.jl:710	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+LinearAlgebra/diagonal	stdlib/LinearAlgebra/test/diagonal.jl:1571	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+LinearAlgebra/diagonal	stdlib/LinearAlgebra/test/diagonal.jl:1572	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+LinearAlgebra/generic	stdlib/LinearAlgebra/test/generic.jl:973	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:330	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:332	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:334	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:341	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:342	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:343	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:344	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:351	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+Profile	stdlib/Profile/test/allocs.jl:182	interpreter	the allocation profiler sees the allocations interpreted code makes (107, bound 10)
+Profile	stdlib/Profile/test/runtests.jl:235	interpreter	the profiler records no interpreted frames (it unwinds with a NULL gcstack on every platform; stock --compile=min records none)
+Profile	stdlib/Profile/test/runtests.jl:260	interpreter	the profiler records no interpreted frames (it unwinds with a NULL gcstack on every platform; stock --compile=min records none)
+Profile	stdlib/Profile/test/runtests.jl:262	codegen	@juliasrc: C frames are named from debug info, which the code generator's library reads
+Profile	stdlib/Profile/test/runtests.jl:263	ios	@julialib: no library is under lib/julia; they ship as frameworks
+REPL	stdlib/REPL/test/precompilation.jl:43	pkgimages	REPL has no native code, so starting it interprets and traces thousands of methods
+REPL	stdlib/REPL/test/replcompletions.jl:634	interpreter	an argument inferred wider in the test file's context (stock --compile=min agrees)
+REPL	stdlib/REPL/test/repl.jl:247	interpreter	shell-mode error backtrace from REPL run without native code (stock --compile=min with --pkgimages=no agrees)
+Random	stdlib/Random/test/runtests.jl:812	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SHA	timeout	slow	outlives the 150-minute limit interpreted
+SparseArrays	stdlib/SparseArrays/test/fixed.jl:78	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/fixed.jl:82	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/fixed.jl:87	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/fixed.jl:118	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:28	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:65	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:69	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:95	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:99	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:142	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:147	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	timeout	slow	outlives the 150-minute limit interpreted
+TOML	stdlib/TOML/test/toml_test.jl:8 (outside @test, from stdlib/TOML/test/utils/utils.jl:37)	not-shipped	unpacks its test data with the 7z executable: iOS ships no build of it
+Unicode	stdlib/Unicode/test/runtests.jl:288	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+Zstd_jll	stdlib/Zstd_jll/test/runtests.jl:5 (outside @test)	not-shipped	the zstd executable: iOS ships no build of it
+arrayops	test/arrayops.jl:2808	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+backtrace	test/backtrace.jl:40	interpreter	looks up inlined frames of compiled code; interpreted code has none (stock --compile=min agrees)
+backtrace	test/backtrace.jl:41	interpreter	looks up inlined frames of compiled code; interpreted code has none (stock --compile=min agrees)
+backtrace	test/backtrace.jl:42	interpreter	looks up inlined frames of compiled code; interpreted code has none (stock --compile=min agrees)
+backtrace	test/backtrace.jl:45	interpreter	looks up inlined frames of compiled code; interpreted code has none (stock --compile=min agrees)
+backtrace	test/backtrace.jl:46	interpreter	looks up inlined frames of compiled code; interpreted code has none (stock --compile=min agrees)
+backtrace	test/backtrace.jl:65	interpreter	looks up inlined frames of compiled code; interpreted code has none (stock --compile=min agrees)
+backtrace	test/backtrace.jl:66	interpreter	looks up inlined frames of compiled code; interpreted code has none (stock --compile=min agrees)
+backtrace	test/backtrace.jl:67	interpreter	looks up inlined frames of compiled code; interpreted code has none (stock --compile=min agrees)
+backtrace	test/backtrace.jl:68	interpreter	looks up inlined frames of compiled code; interpreted code has none (stock --compile=min agrees)
+backtrace	test/backtrace.jl:69	interpreter	looks up inlined frames of compiled code; interpreted code has none (stock --compile=min agrees)
+backtrace	test/backtrace.jl:387 (outside @test, from test/backtrace.jl:361)	codegen	llvmcall, which needs the code generator
+binaryplatforms	test/binaryplatforms.jl:302	not-shipped	libgfortran: iOS ships no build of it
+bitset	test/bitset.jl:73	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+boundscheck	test/boundscheck.jl:5 (outside @test)	interpreter	boundscheck_exec.jl:35 expects bounds checks elided by compiling with --check-bounds=auto (stock --compile=min agrees); boundscheck.jl runs it in a child
+boundscheck	test/boundscheck_exec.jl:35	interpreter	boundscheck_exec.jl:35 expects bounds checks elided by compiling with --check-bounds=auto (stock --compile=min agrees); boundscheck.jl runs it in a child
+broadcast	test/broadcast.jl:1045	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+broadcast	test/broadcast.jl:1074	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+broadcast	test/broadcast.jl:1086	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+broadcast	test/broadcast.jl:1208	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+compileall	test/compileall.jl:57	codegen	--compile=all --output-o writes native code
+core	test/core.jl:252	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
+core	test/core.jl:259	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
+core	test/core.jl:266	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
+core	test/core.jl:274	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
+core	test/core.jl:283	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
+core	test/core.jl:287	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
+core	test/core.jl:296	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
+core	test/core.jl:300	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
+core	test/core.jl:4896 (outside @test)	codegen	code_llvm/code_native, which need the code generator; stops the rest of the file
+errorshow	test/errorshow.jl:805 (outside @test)	interpreter	long StackOverflowError traces: interpreted frames recurse differently (stock --compile=min fails these and more)
+errorshow	test/errorshow.jl:904 (outside @test)	interpreter	long StackOverflowError traces: interpreted frames recurse differently (stock --compile=min fails these and more)
+fastmath	test/fastmath.jl:6 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+fastmath	test/fastmath.jl:307 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+file	test/file.jl:2221	simulator	getusername: the simulator's passwd database has no entry for the runner's uid
+file	test/file.jl:2242	simulator	getusername: the simulator's passwd database has no entry for the runner's uid
+gc	test/gc.jl:49	interpreter	issue 54275: the interpreter keeps an unused call result rooted in its frame (stock --compile=min grows the same)
+intrinsics	test/intrinsics.jl:608 (outside @test, from test/intrinsics.jl:609)	codegen	llvmcall, which needs the code generator
+libLLVM_jll	stdlib/libLLVM_jll/test/runtests.jl:3 (outside @test)	not-shipped	libLLVM: no codegen, so iOS ships no build of it
+llvmcall	test/llvmcall.jl:47	codegen	llvmcall, which needs the code generator or code_llvm
+llvmcall	test/llvmcall.jl:64	codegen	llvmcall, which needs the code generator or code_llvm
+llvmcall	test/llvmcall.jl:78	codegen	llvmcall, which needs the code generator or code_llvm
+llvmcall	test/llvmcall.jl:79	codegen	llvmcall, which needs the code generator or code_llvm
+llvmcall	test/llvmcall.jl:92	codegen	llvmcall, which needs the code generator or code_llvm
+llvmcall	test/llvmcall.jl:93 (outside @test)	codegen	llvmcall, which needs the code generator or code_llvm
+llvmcall2	test/llvmcall2.jl:9 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+loading	test/loading.jl:1614	pkgimages	CacheFlags: --pkgimages=yes becomes existing without codegen, so use_pkgimages is never 1
+loading	test/loading.jl:1635	pkgimages	CacheFlags: --pkgimages=yes becomes existing without codegen, so use_pkgimages is never 1
+math	test/math.jl:114	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+math	test/math.jl:1869	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+misc	test/misc.jl:503	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
+misc	test/misc.jl:504	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
+misc	test/misc.jl:505	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
+misc	test/misc.jl:508	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
+misc	test/misc.jl:509	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
+misc	test/misc.jl:510	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
+misc	test/misc.jl:524	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
+misc	test/misc.jl:529	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
+misc	test/misc.jl:534	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
+misc	test/misc.jl:540	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
+misc	test/misc.jl:541	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
+misc	test/misc.jl:554	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
+misc	test/misc.jl:559	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
+misc	test/misc.jl:564	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
+misc	test/misc.jl:570	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
+misc	test/misc.jl:571	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
+misc	test/misc.jl:1556	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+misc	test/misc.jl:1558	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+misc	test/misc.jl:1564	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+misc	test/misc.jl:1579	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+numbers	test/numbers.jl:2968	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+offsetarray	test/offsetarray.jl:662	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+offsetarray	test/offsetarray.jl:664	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+offsetarray	test/offsetarray.jl:668	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+offsetarray	test/offsetarray.jl:670	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+opaque_closure	test/opaque_closure.jl:390 (outside @test)	codegen	code_llvm/code_native, which need the code generator; stops the rest of the file
+p7zip_jll	stdlib/p7zip_jll/test/runtests.jl:6	not-shipped	the 7z executable: iOS ships no build of it
+path	test/path.jl:366	simulator	homedir() without HOME asks the passwd database, which has no entry for the runner's uid
+precompile	test/precompile.jl:677	pkgimages	no object cache (.dylib) is made without codegen
+precompile	test/precompile.jl:895	interpreter	ci.inferred is not kept as compressed IR when nothing is compiled (stock --compile=min agrees)
+precompile	test/precompile.jl:2530	pkgimages	no object cache (.dylib) is made without codegen
+precompile	test/precompile.jl:2618	pkgimages	a cache with no object file records opt_level 0 (base/loading.jl)
+precompile	test/precompile.jl:2669	pkgimages	no native code is loaded with a cache, so a precompiled Core method has no invoke pointer
+precompile	test/precompile.jl:2960	codegen	a package that uses llvmcall
+ranges	test/ranges.jl:2112	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+ranges	test/ranges.jl:2113	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+ranges	test/ranges.jl:2645 (outside @test, from test/ranges.jl:2661)	codegen	code_llvm/code_native, which need the code generator
+rebinding	test/rebinding.jl:313	codegen	code_llvm/code_native, which need the code generator
+rebinding	test/rebinding.jl:332	interpreter	expects effects that inferring for compilation records (stock --compile=min with --pkgimages=no fails it too)
+rebinding	test/rebinding.jl:473	codegen	code_llvm/code_native, which need the code generator
+reduce	test/reduce.jl:45	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+reduce	test/reduce.jl:46	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+reduce	test/reduce.jl:743	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+reducedim	test/reducedim.jl:132	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+reflection	test/reflection.jl:1115 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+rounding	timeout	slow	outlives the 150-minute limit interpreted
+sorting	test/sorting.jl:100	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+sorting	test/sorting.jl:1039	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+sorting	test/sorting.jl:1040	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+sorting	test/sorting.jl:1049	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+sorting	test/sorting.jl:1050	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+sorting	test/sorting.jl:1051	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+sorting	test/sorting.jl:1052	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+sorting	test/sorting.jl:1053	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+sorting	test/sorting.jl:1054	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+sorting	test/sorting.jl:1055	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+sorting	test/sorting.jl:1056	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+sorting	test/sorting.jl:1057	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+sorting	test/sorting.jl:1058	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+sorting	test/sorting.jl:1060	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+sorting	test/sorting.jl:1062	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+stacktraces	test/stacktraces.jl:96	interpreter	expects inlined frames; nothing is inlined in interpreted code (stock --compile=min agrees)
+stacktraces	test/stacktraces.jl:97	interpreter	expects inlined frames; nothing is inlined in interpreted code (stock --compile=min agrees)
+stacktraces	test/stacktraces.jl:98	interpreter	expects inlined frames; nothing is inlined in interpreted code (stock --compile=min agrees)
+stacktraces	test/stacktraces.jl:102	interpreter	expects inlined frames; nothing is inlined in interpreted code (stock --compile=min agrees)
+syntax	test/syntax.jl:1968	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+sysinfo	test/sysinfo.jl:10	not-shipped	libLLVM (Base.libllvm_path): iOS ships no build of it
+sysinfo	test/sysinfo.jl:11	not-shipped	libLLVM (Base.libllvm_path): iOS ships no build of it
+sysinfo	test/sysinfo.jl:47 (outside @test)	simulator	username(): the simulator's passwd database has no entry for the runner's uid
+tuple	test/tuple.jl:448	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+tuple	test/tuple.jl:479	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+tuple	test/tuple.jl:794	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+vecelement	test/vecelement.jl:113 (outside @test, from test/vecelement.jl:91)	codegen	llvmcall, which needs the code generator
+worlds	test/worlds.jl:285	interpreter	expects code instances that compiling makes (stock --compile=min fails the same way)
+worlds	test/worlds.jl:290	interpreter	expects code instances that compiling makes (stock --compile=min fails the same way)
+worlds	test/worlds.jl:313	interpreter	expects code instances that compiling makes (stock --compile=min fails the same way)
+worlds	test/worlds.jl:341 (outside @test, from test/worlds.jl:242)	interpreter	expects code instances that compiling makes (stock --compile=min fails the same way)

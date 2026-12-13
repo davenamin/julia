@@ -72,6 +72,7 @@ Almost every change is conditional on `IOS=1` in the build or on the
 | `contrib/ios/simulator-selftest.c` | Command-line embedder run in the simulator; exercises interpreted foreign calls, BLAS/LAPACK, SuiteSparse_jll (no GPL), Zlib/Zstd, LibGit2_jll HTTPS/SSH, and Pkg in-process decompression. |
 | `contrib/ios/simulator-runtests.c`, `ios_runtests.jl` | Run Julia's own test suite in the simulator. |
 | `contrib/ios/ci-testsuite.py` | Lists, shards, runs (one simulator process per test set) and reports Julia's test suite for CI. |
+| `contrib/ios/testsuite-known-failures.tsv` | The places the test suite is known to fail in the simulator, and why. |
 | `contrib/ios/SmokeApp/` | Minimal SwiftUI + XCTest physical-device smoke test app verifying W^X, read-only bundle, Jetsam heap hint, CPU detection, Accelerate, and stdlibs on real hardware. |
 | `contrib/ios/test-gzip-inflate.jl`, `test-accelerate.jl` | Host-side tests of the two stdlib patches. |
 | `.github/workflows/ios.yml` | CI. |
@@ -587,7 +588,16 @@ look.  The harness and the test `julia` have that directory as an rpath, as
 `libjulia-internal` has in an install, so a bare `"libccalltest"` opens it.
 
 Whatever still fails is reported, so the list of what does not work stays
-visible rather than implied.
+visible rather than implied.  That list is
+`contrib/ios/testsuite-known-failures.tsv`.  It names each place a test is
+known to fail (the file and line of the `@test`), what kind of limit it
+meets, and the evidence.  The kinds are needing codegen or package images,
+interpreting rather than compiling, a library iOS does not ship, iOS
+itself, the simulator's environment, and time.  A test that fails only at
+listed places does not fail the job.  One that fails anywhere else does,
+and the report prints each new place in the list's own form.  A listed
+place a test gets past is reported too, so the list shrinks as the port
+improves.  Every test still runs.
 
 ## Known limitations
 

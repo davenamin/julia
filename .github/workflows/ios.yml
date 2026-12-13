@@ -1246,8 +1246,11 @@ jobs:
   # cores and 7 GB, and interpreted test sets are memory-hungry.
   #
   # Nothing is skipped to keep this green.  A set that fails, errors,
-  # crashes, outlives its time limit, or never starts because the shard ran
-  # out of time fails its shard, and ios-sim-nocodegen-report lists it.
+  # crashes or outlives its time limit fails its shard unless every place it
+  # failed is in contrib/ios/testsuite-known-failures.tsv, the list of what
+  # is known not to work in this port and why; one that never starts because
+  # the shard ran out of time always does.  ios-sim-nocodegen-report lists
+  # them all, known or not, and any listed failure that has stopped failing.
   #
   # Runs once the suite is published, whether or not the self-tests after
   # that point passed.
