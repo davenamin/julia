@@ -530,8 +530,24 @@ that job's test resources; the host's `/usr/bin:/bin` at the front of
 `PATH`, where the simulator's own names only its runtime root (the simulator
 sets `PATH` over one passed to `simctl spawn`, so they arrive as
 `IOS_HOST_PATH` and `ios_runtests.jl` puts them there); and a short `TMPDIR`,
-since the simulator's is too long for a Unix socket path.  Whatever still fails is
-reported, so the list of what does not work stays visible rather than implied.
+since the simulator's is too long for a Unix socket path.  That `TMPDIR` and
+the tests' depots are on a case-sensitive volume the job mounts: the
+simulator looks paths up case-sensitively, as a device does, on the runner's
+case-insensitive disk, so a test that makes `foo.jl` beside `Foo.jl` found
+it already there.
+
+`julia_ios_init` lowers `--compiled-modules` to `existing`, since the
+precompiler runs a `julia` an app does not have, and the tests expect
+`using` to precompile.  A package cannot be precompiled against a stdlib
+loaded from source, so, as stock Julia ships a cache of every stdlib
+(`pkgimage.mk`), the job makes them in its test resources with the
+interpreter (`Base.Precompilation.precompilepkgs`).  Where the test tree has
+its `julia` and those caches, `simulator-runtests` turns precompilation back
+on.  An app's resources carry neither, and the job takes both out again for
+the self-test and tier steps that follow.
+
+Whatever still fails is reported, so the list of what does not work stays
+visible rather than implied.
 
 ## Known limitations
 

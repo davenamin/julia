@@ -991,6 +991,55 @@ jobs:
               --compile=min --check-bounds=yes --compiled-modules=existing \
               --startup-file=no "$RUNNER_TEMP/interpbench.jl"
 
+      # Stock julia ships a cache of every stdlib (pkgimage.mk makes them), so
+      # its tests load Test, Distributed, Serialization and the rest from
+      # caches, and a package a test precompiles can depend on them.  This
+      # test tree had none, and julia_ios_init lowers --compiled-modules to
+      # existing, so every test process and every process it starts (each
+      # Distributed worker, each precompile child) loaded them from source.
+      # A module loaded from source has no cache that a dependent's cache can
+      # name, so precompiling a package that uses one stopped with
+      # PrecompilableError ("Module ... is missing from the cache") and that
+      # package was loaded from source too.  simulator-runtests now turns
+      # precompilation back on, which would make each test set, in its own
+      # new depot, precompile every stdlib it uses under the interpreter.  So
+      # they are made once here, as pkgimage.mk does, by this build's julia in
+      # the simulator, into the resources tree, which julia_ios_init puts in
+      # DEPOT_PATH.  Without codegen they are .ji files, which a process loads
+      # whatever its --check-bounds or other cache flags.  Done after the
+      # comparison above, which times loading Dates and Test from source.
+      # Only this test tree gets them: whether an app's resources should ship
+      # stdlib caches is a packaging decision, and a device's would have to be
+      # made against the device's sysimage.
+      - name: Precompile the stdlibs into the test resources
+        # Not a gate: without the caches the shards still run, as before.
+        continue-on-error: true
+        timeout-minutes: 60
+        env:
+          SIMCTL_CHILD_JULIA_BINDIR: ${{ github.workspace }}/ios-out/julia-runtime-resources/bin
+          SIMCTL_CHILD_JULIA_DEPOT_PATH: ${{ github.workspace }}/ios-out/julia-runtime-resources
+          # As pkgimage.mk does: the stdlibs from Sys.STDLIB, and as the active
+          # project the source tree's stdlib/Project.toml, which lists them all.
+          SIMCTL_CHILD_JULIA_LOAD_PATH: "@stdlib:${{ github.workspace }}/stdlib"
+          SIMCTL_CHILD_JULIA_PKG_OFFLINE: "true"
+        run: |
+          cat > "$RUNNER_TEMP/precompile-stdlibs.jl" <<'EOF'
+          t = @elapsed try
+              Base.Precompilation.precompilepkgs(; timing=true, io=stdout)
+          catch err
+              println("precompilepkgs: ", sprint(showerror, err))
+          end
+          made = String[]
+          for (root, _, files) in walkdir(joinpath(DEPOT_PATH[1], "compiled"))
+              any(endswith(".ji"), files) && push!(made, basename(root))
+          end
+          println(length(made), " caches in ", round(Int, t), " s: ", join(sort!(made), " "))
+          EOF
+          xcrun simctl spawn "$SIM_UDID" "$PWD/ios-out/julia-runtime-resources/bin/julia" \
+              -J "$PWD/build-ios-sim/install/Frameworks/JuliaSysimage.framework/JuliaSysimage" \
+              --compile=min --startup-file=no "$RUNNER_TEMP/precompile-stdlibs.jl"
+          du -sh ios-out/julia-runtime-resources/compiled/*/* | sort -h | tail -15
+
       # The selection is choosetests' default -- what `make test` runs, which
       # leaves out Pkg and LibGit2/online -- computed inside the simulator by
       # the driver that will run it, since choosetests consults the network
@@ -1046,6 +1095,12 @@ jobs:
         run: |
           test -n "$SHARDS" || { echo "::error::partition reported no shards"; exit 1; }
           echo "shards=$SHARDS" >> "$GITHUB_OUTPUT"
+
+      # The shards have their copy.  What runs from here on is the shape of an
+      # app, which has neither a julia executable (whose presence turns
+      # simulator-runtests' precompilation back on) nor stdlib caches.
+      - name: Take the test-suite-only files out of the resources
+        run: rm -rf ios-out/julia-runtime-resources/bin/julia ios-out/julia-runtime-resources/compiled
 
       - name: Run default-mode self-test (no libjulia-codegen / libLLVM)
         run: |
@@ -1144,6 +1199,25 @@ jobs:
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
 
+      # A device's file system is case-sensitive, and the simulator makes its
+      # processes' path lookups case-sensitive to match; the runner's disk is
+      # not.  There, a test that creates `foo.jl` beside `Foo.jl` (precompile
+      # does) has the lookup miss `Foo.jl` and the disk refuse the new name as
+      # taken: EEXIST, which neither a device nor macOS would give.  So each
+      # test's files -- its TMPDIR and its depot -- go on a case-sensitive
+      # volume, mounted where ci-testsuite.py puts TMPDIRs by default.
+      - name: Mount a case-sensitive volume for the tests' files
+        run: |
+          hdiutil create -size 64g -type SPARSE -fs "Case-sensitive APFS" \
+              -volname ios-tests "$RUNNER_TEMP/ios-tests.sparseimage"
+          mkdir -p /tmp/ios-tests
+          hdiutil attach -nobrowse -mountpoint /tmp/ios-tests "$RUNNER_TEMP/ios-tests.sparseimage"
+          touch /tmp/ios-tests/CaseCheck /tmp/ios-tests/casecheck
+          test "$(ls /tmp/ios-tests | grep -ic '^casecheck$')" = 2
+          rm /tmp/ios-tests/CaseCheck /tmp/ios-tests/casecheck
+          mkdir /tmp/ios-tests/depots
+          df -h /tmp/ios-tests
+
       - name: Run the shard
         env:
           SHARD: ${{ matrix.shard }}
@@ -1153,7 +1227,7 @@ jobs:
               --harness "$PWD/iostests" \
               --framework "$PWD/build-ios-sim/install/Frameworks/Julia.framework" \
               --resources "$PWD/ios-out/julia-runtime-resources" \
-              --depot-root "$RUNNER_TEMP/depots" \
+              --depot-root /tmp/ios-tests/depots \
               --out-dir "$RUNNER_TEMP/results/shard-$SHARD" \
               --seed "$(cat testsuite/seed)" \
               --jobs "$IOS_TEST_JOBS" \

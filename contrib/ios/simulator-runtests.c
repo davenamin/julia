@@ -47,11 +47,13 @@
 // the test suite, so it is not staged by default.
 //
 // One thing to expect in the output either way: base/sysimg.jl bakes only
-// seven stdlibs, so Test, Printf, Dates and Distributed are loaded from
-// SOURCE at startup — julia_ios_init_with_paths lowers use_compiled_modules
-// to EXISTING precisely so that path is taken instead of the precompiler
-// spawning a julia executable the bundle does not have.  Expect a few seconds
-// of that before the first test set, and considerably more under `interp`.
+// seven stdlibs, so Test, Printf, Dates and Distributed come from cache files
+// or source.  julia_ios_init_with_paths lowers use_compiled_modules to
+// EXISTING, so without a julia executable in the tree they are loaded from
+// SOURCE at startup -- a few seconds, and considerably more under `interp`.
+// With one and the stdlib caches (CI stages <resources>/bin/julia and
+// <resources>/compiled), this harness turns precompilation back on, as a
+// julia build has it.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -191,6 +193,24 @@ int main(int argc, char **argv)
 
     if (julia_ios_init_with_paths(framework, resources, depot) != 0)
         return fail("julia_ios_init_with_paths");
+
+    // julia_ios_init lowers --compiled-modules from yes to existing, so that an
+    // app's `using` never starts the precompiler, which runs a julia executable
+    // an app does not have.  A test tree staged with one (<resources>/bin/julia,
+    // what `Base.julia_cmd()` names) can precompile, and the test suite expects
+    // `using` and `Base.require` to, as in a julia build: relocatedepot checks
+    // that a required package was cached.  A package cannot be precompiled
+    // against a stdlib loaded from source, so this also wants the caches of the
+    // stdlibs a julia build ships (<resources>/compiled); without them, each
+    // test process would make its own under the interpreter.  The option is
+    // read when a package is loaded, so setting it back after initialization
+    // is enough, and the processes the tests start inherit it.
+    char exe[4096], caches[4096];
+    if (snprintf(exe, sizeof(exe), "%s/bin/julia", resources) < (int)sizeof(exe) &&
+            stat(exe, &st) == 0 && S_ISREG(st.st_mode) && (st.st_mode & S_IXUSR) &&
+            snprintf(caches, sizeof(caches), "%s/compiled", resources) < (int)sizeof(caches) &&
+            stat(caches, &st) == 0 && S_ISDIR(st.st_mode))
+        jl_options.use_compiled_modules = JL_OPTIONS_USE_COMPILED_MODULES_YES;
 
     // Hand the selection to the driver.  jl_set_ARGS fills Core.ARGS; it is
     // base/client.jl's startup path that copies those into Base.ARGS, and
