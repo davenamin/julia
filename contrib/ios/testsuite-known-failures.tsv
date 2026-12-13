@@ -105,6 +105,8 @@ SparseArrays	stdlib/SparseArrays/test/fixed.jl:78	interpreter	an @allocated/@all
 SparseArrays	stdlib/SparseArrays/test/fixed.jl:82	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 SparseArrays	stdlib/SparseArrays/test/fixed.jl:87	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 SparseArrays	stdlib/SparseArrays/test/fixed.jl:118	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays	stdlib/SparseArrays/test/fixed.jl:229	not-shipped	lu/qr of a sparse matrix need UMFPACK/SPQR, GPL parts of SuiteSparse that USE_GPL_LIBS=0 leaves out; without them they take the dense path, which cannot resize a fixed matrix (the test does not check Base.USE_GPL_LIBS)
+SparseArrays	stdlib/SparseArrays/test/fixed.jl:231	not-shipped	lu/qr of a sparse matrix need UMFPACK/SPQR, GPL parts of SuiteSparse that USE_GPL_LIBS=0 leaves out; without them they take the dense path, which cannot resize a fixed matrix (the test does not check Base.USE_GPL_LIBS)
 SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:28	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:65	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:69	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
@@ -191,15 +193,28 @@ offsetarray	test/offsetarray.jl:662	interpreter	an @allocated/@allocations bound
 offsetarray	test/offsetarray.jl:664	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 offsetarray	test/offsetarray.jl:668	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 offsetarray	test/offsetarray.jl:670	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+opaque_closure	test/opaque_closure.jl:26	interpreter	an opaque closure's return type is narrowed to the one inference finds when it is compiled; interpreted, nothing infers it, so the type keeps its declared bound (stock --compile=min agrees)
+opaque_closure	test/opaque_closure.jl:77	interpreter	an opaque closure's return type is narrowed to the one inference finds when it is compiled; interpreted, nothing infers it, so the type keeps its declared bound (stock --compile=min agrees)
+opaque_closure	test/opaque_closure.jl:78	interpreter	an opaque closure's return type is narrowed to the one inference finds when it is compiled; interpreted, nothing infers it, so the type keeps its declared bound (stock --compile=min agrees)
+opaque_closure	test/opaque_closure.jl:141	interpreter	an opaque closure's return type is narrowed to the one inference finds when it is compiled; interpreted, nothing infers it, so the type keeps its declared bound (stock --compile=min agrees)
+opaque_closure	test/opaque_closure.jl:148	interpreter	an opaque closure's return type is narrowed to the one inference finds when it is compiled; interpreted, nothing infers it, so the type keeps its declared bound (stock --compile=min agrees)
+opaque_closure	test/opaque_closure.jl:341	interpreter	an opaque closure's return type is narrowed to the one inference finds when it is compiled; interpreted, nothing infers it, so the type keeps its declared bound (stock --compile=min agrees)
 opaque_closure	test/opaque_closure.jl:390 (outside @test)	codegen	code_llvm/code_native, which need the code generator; stops the rest of the file
 p7zip_jll	stdlib/p7zip_jll/test/runtests.jl:6	not-shipped	the 7z executable: iOS ships no build of it
 path	test/path.jl:366	simulator	homedir() without HOME asks the passwd database, which has no entry for the runner's uid
 precompile	test/precompile.jl:677	pkgimages	no object cache (.dylib) is made without codegen
 precompile	test/precompile.jl:895	interpreter	ci.inferred is not kept as compressed IR when nothing is compiled (stock --compile=min agrees)
+precompile	test/precompile.jl:930	interpreter	Memory{T} roots that inferring push! for a package's types adds to the method, tagged with that package; interpreted, those calls infer nothing, so none are added (stock --compile=min agrees)
+precompile	test/precompile.jl:931	interpreter	Memory{T} roots that inferring push! for a package's types adds to the method, tagged with that package; interpreted, those calls infer nothing, so none are added (stock --compile=min agrees)
+precompile	test/precompile.jl:933	interpreter	Memory{T} roots that inferring push! for a package's types adds to the method, tagged with that package; interpreted, those calls infer nothing, so none are added (stock --compile=min agrees)
+precompile	test/precompile.jl:1238	interpreter	counts the specializations of findfirst for a package's type that its precompile workload saves in its cache; interpreted, it saves none (stock --compile=min agrees)
+precompile	test/precompile.jl:2391	interpreter	looks for the code instance of repl_cmd(::Int, ::String) that inferring the package's code saves into its cache; interpreted, none is made (stock --compile=min agrees)
 precompile	test/precompile.jl:2530	pkgimages	no object cache (.dylib) is made without codegen
 precompile	test/precompile.jl:2618	pkgimages	a cache with no object file records opt_level 0 (base/loading.jl)
 precompile	test/precompile.jl:2669	pkgimages	no native code is loaded with a cache, so a precompiled Core method has no invoke pointer
 precompile	test/precompile.jl:2960	codegen	a package that uses llvmcall
+precompile	test/precompile_utils.jl:6 (outside @test, from test/precompile.jl:1140)	interpreter	asserts two specializations of a method, one made by inferring a caller; interpreted, only the one called is made, and the typeassert stops the testset (stock --compile=min agrees)
+precompile	test/precompile_utils.jl:6 (outside @test, from test/precompile.jl:1692)	interpreter	asserts the one specialization of a method that compiled callers make; interpreted, there are several, and the typeassert stops the testset (stock --compile=min agrees)
 ranges	test/ranges.jl:2112	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 ranges	test/ranges.jl:2113	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 ranges	test/ranges.jl:2645 (outside @test, from test/ranges.jl:2661)	codegen	code_llvm/code_native, which need the code generator
