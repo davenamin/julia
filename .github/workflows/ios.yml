@@ -843,6 +843,23 @@ jobs:
       - name: Build the self-test and test-suite harnesses
         run: |
           fw="$PWD/build-ios-sim/install/Frameworks"
+          # The C libraries that test/ccall.jl and Libdl's tests call, where
+          # they look for them: beside libjulia-internal (Libdl's tests take
+          # its directory as the private library directory), as an install
+          # keeps them in lib/julia beside it.  Built as src/Makefile builds
+          # them.  Into the runner's frameworks only, after the xcframeworks
+          # were made from them, so no app carries them.  The executables
+          # below have that directory as an rpath, as libjulia-internal does
+          # in an install, so that a bare "libccalltest" opens it.
+          priv="$fw/libjulia-internal.framework"
+          shim() { xcrun --sdk iphonesimulator clang -arch arm64 \
+                       -mios-simulator-version-min=16.4 -O3 -fPIC -shared \
+                       -I src -I src/support "$@"; }
+          shim -install_name @rpath/libccalltest.dylib src/ccalltest.c \
+               -o "$priv/libccalltest.dylib"
+          shim src/ccalllazyfoo.c -o "$priv/libccalllazyfoo.dylib"
+          shim src/ccalllazybar.c -L "$priv" -lccalllazyfoo \
+               -o "$priv/libccalllazybar.dylib"
           xcrun --sdk iphonesimulator clang -arch arm64 -Wall \
                 -mios-simulator-version-min=16.4 \
                 -I contrib/ios -F "$fw" -framework Julia \
@@ -852,7 +869,7 @@ jobs:
           xcrun --sdk iphonesimulator clang -arch arm64 -Wall \
                 -mios-simulator-version-min=16.4 \
                 -I contrib/ios -F "$fw" -framework Julia \
-                -Wl,-rpath,"$fw" \
+                -Wl,-rpath,"$fw" -Wl,-rpath,"$priv" \
                 contrib/ios/julia_ios_init.c \
                 contrib/ios/simulator-runtests.c -o "$PWD/iostests"
           # A `julia` for the tests that start one -- Base.julia_cmd() names
@@ -865,7 +882,7 @@ jobs:
           xcrun --sdk iphonesimulator clang -arch arm64 -Wall \
                 -mios-simulator-version-min=16.4 \
                 -I src -I src/support -F "$fw" -framework Julia \
-                -Wl,-rpath,"$fw" -Wl,-export_dynamic \
+                -Wl,-rpath,"$fw" -Wl,-rpath,"$priv" -Wl,-export_dynamic \
                 cli/loader_exe.c -o ios-out/julia-runtime-resources/bin/julia
           # ...and its default image, for a test that starts it without -J
           # (Compiler/special_loading runs `julia_cmd()[1]` alone): the CLI
@@ -1174,9 +1191,14 @@ jobs:
 
       # The shards have their copy.  What runs from here on is the shape of an
       # app, which has neither a julia executable (whose presence turns
-      # simulator-runtests' precompilation back on) nor stdlib caches.
+      # simulator-runtests' precompilation back on), nor stdlib caches, nor
+      # Base's sources, nor the C libraries test/ccall.jl calls.
       - name: Take the test-suite-only files out of the resources
-        run: rm -rf ios-out/julia-runtime-resources/bin/julia ios-out/julia-runtime-resources/compiled
+        run: |
+          res=ios-out/julia-runtime-resources
+          rm -rf "$res/bin/julia" "$res/compiled" \
+                 "$res/share/julia/base" "$res/share/julia/Compiler"
+          rm -f build-ios-sim/install/Frameworks/libjulia-internal.framework/libccall*.dylib
 
       - name: Run default-mode self-test (no libjulia-codegen / libLLVM)
         run: |
