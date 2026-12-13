@@ -580,11 +580,14 @@ tree, and come out again with the rest.  One is the sources of Base and of
 the sysimage's Compiler, at `share/julia/base` and `share/julia/Compiler`.
 Base names a method's file there (`functionloc`, the method links in
 `methods`, the `@Base` short paths `Profile` prints), and tests read the files
-it names.  The other is the C libraries that `test/ccall.jl` and Libdl's
-tests call (`libccalltest`, `libccalllazyfoo`, `libccalllazybar`).  They are
-built for the simulator as `src/Makefile` builds them and put beside
-`libjulia-internal`, where an install keeps them and where Libdl's tests
-look.  The harness and the test `julia` have that directory as an rpath, as
+it names.  `share/julia/Compiler` is hard links to the `Compiler/` the
+Compiler tests use, so they are the same files, as in an install: the
+Compiler package stands in for the sysimage's copy only when it is that
+file, which `Compiler/special_loading` checks.  The other is the C
+libraries that `test/ccall.jl` and Libdl's tests call (`libccalltest`,
+`libccalllazyfoo`, `libccalllazybar`).  They are built for the simulator
+as `src/Makefile` builds them and put beside `libjulia-internal`, where an
+install keeps them and where Libdl's tests look.  The harness and the test `julia` have that directory as an rpath, as
 `libjulia-internal` has in an install, so a bare `"libccalltest"` opens it.
 
 Whatever still fails is reported, so the list of what does not work stays
