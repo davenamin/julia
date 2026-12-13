@@ -677,7 +677,7 @@ precompile_test_harness(false) do dir
     cachefile, _ = @test_logs (:debug, r"Generating object cache file for FooBar") min_level=Logging.Debug match_mode=:any Base.compilecache(Base.PkgId("FooBar"))
     @test cachefile == Base.compilecache_path(Base.PkgId("FooBar"), "")
     @test isfile(joinpath(cachedir, "FooBar.ji"))
-    Tsc = Bool(Base.JLOptions().use_pkgimages) ? Tuple{<:Vector, String, UInt128} : Tuple{<:Vector, Nothing, UInt128}
+    Tsc = Base.JLOptions().use_pkgimages == 1 ? Tuple{<:Vector, String, UInt128} : Tuple{<:Vector, Nothing, UInt128}
     @test Base.stale_cachefile(FooBar_file, joinpath(cachedir, "FooBar.ji")) isa Tsc
     @test !isdefined(Main, :FooBar)
     @test !isdefined(Main, :FooBar1)
@@ -1415,7 +1415,7 @@ precompile_test_harness("cfunction without codegen") do dir
     @test Base.invokelatest(M.run_dispatch, Cint(5)) === Cint(5)
     @test Base.invokelatest(M.run_partial, Float32(1.5)) === Float32(2.5)
     @test_throws MethodError Base.invokelatest(M.run_partial, Cint(3))
-    if Bool(Base.JLOptions().use_pkgimages)
+    if Base.JLOptions().use_pkgimages == 1
         # Now with codegen disabled: reuse the image adapters, retarget to an ABI-compatible
         # specptr from B's image without a JIT, and fall back to the image's dynamic-dispatch
         # adapter after redefinition instead of trying (and failing) to JIT a new one.
