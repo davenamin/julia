@@ -1179,12 +1179,15 @@ jobs:
       - name: Precompile Dates in an empty depot, with and without --compile=min
         continue-on-error: true
         run: |
+          # -J as Base.julia_cmd() passes it: the sysimage is not where a
+          # julia executable looks for one by default.
+          sysimg="$PWD/build-ios-sim/install/Frameworks/JuliaSysimage.framework/JuliaSysimage"
           for flags in "" "--compile=min"; do
               depot=$(mktemp -d "$RUNNER_TEMP/dates-depot.XXXXXX")
               echo "== julia $flags --startup-file=no -e 'using Dates', depot $depot"
               rc=0
               SIMCTL_CHILD_JULIA_DEPOT_PATH="$depot" xcrun simctl spawn "$SIM_UDID" \
-                  "$PWD/ios-out/julia-runtime-resources/bin/julia" $flags --startup-file=no \
+                  "$PWD/ios-out/julia-runtime-resources/bin/julia" -J "$sysimg" $flags --startup-file=no \
                   -e 'using Dates; println("Dates loaded: ", pathof(Dates))' 2>&1 || rc=$?
               echo "== exit $rc"
           done
