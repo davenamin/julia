@@ -21,9 +21,10 @@ name: iOS port
 #                the IOS_CODEGEN=0 simulator build, split over a matrix of
 #                runners that each restore the one build ios-sim-nocodegen
 #                made, then merged by ios-sim-nocodegen-report into one job
-#                summary.  Every test in the default selection is run and
-#                accounted for; one that does not pass fails the run rather
-#                than being skipped.
+#                summary.  A shard GitHub drops unstarted is run once more
+#                (ios-sim-nocodegen-suite-retry).  Every test in the default
+#                selection is run and accounted for; one that does not pass
+#                fails the run rather than being skipped.
 #
 # The iOS stages cost hours, so they never run by default.  Opt in either
 # from the Actions tab (Run workflow), or by putting `[run-ios]` in a commit
@@ -729,7 +730,8 @@ jobs:
       # the shards start, and a shard left queued for hours can be dropped
       # unrun ("not acquired by Runner of type hosted even after multiple
       # attempts"), as three of eight were.  Four all start within the device
-      # build's time.
+      # build's time.  (Short of capacity, GitHub drops them inside the limit
+      # as well; ios-sim-nocodegen-suite-retry runs those once more.)
       IOS_TEST_SHARDS: 4
     steps:
       - uses: actions/checkout@v4
@@ -1196,7 +1198,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.ios-sim-nocodegen.outputs.shards) }}
-    env:
+    env: &shard-env
       IOS_TEST_JOBS: 2
       # A hung test set is killed at this point and reported as a timeout.
       # Interpreted, the slowest sets (rounding's BigFloat loops, say) run
@@ -1205,7 +1207,7 @@ jobs:
       # No test set starts past this point, and every one still running is
       # cut off by it, so results upload inside the job's 6-hour limit.
       IOS_TEST_BUDGET_MINUTES: 330
-    steps:
+    steps: &shard-steps
       - uses: actions/checkout@v4
         with:
           sparse-checkout: contrib/ios
@@ -1279,12 +1281,62 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # GitHub drops a queued job it finds no runner for ("The job was not
+  # acquired by Runner of type hosted even after multiple attempts"), and
+  # when macOS arm64 capacity is short it has dropped shards well inside the
+  # account's runner limit, a quarter or half of the suite in a run.  Such a
+  # shard is cancelled having run no step at all; this lists those, and
+  # ios-sim-nocodegen-suite-retry runs each of them once more.  A shard that
+  # started is never run again, whatever became of it.
+  ios-sim-nocodegen-unrun:
+    name: Shards GitHub never started (IOS_CODEGEN=0 simulator)
+    needs: [ios-sim-nocodegen, ios-sim-nocodegen-suite]
+    if: ${{ !cancelled() && needs.ios-sim-nocodegen.outputs.shards != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    outputs:
+      # A JSON list of shard numbers, empty when every shard started.
+      shards: ${{ steps.unrun.outputs.shards }}
+    steps:
+      - id: unrun
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
+          shards=$(gh api "$jobs?per_page=100" --jq '[.jobs[]
+              | select(.name | test("^Julia test suite, IOS_CODEGEN=0 simulator \\(shard [0-9]+\\)$"))
+              | select(.conclusion == "cancelled" and (.steps | length) == 0)
+              | .name | capture("shard (?<n>[0-9]+)").n | tonumber] | sort')
+          echo "shards never started: $shards"
+          if [ "$shards" != "[]" ]; then
+              echo "::warning title=Shards never started::GitHub found no runner for shard(s) $shards; running them once more"
+              echo "shards=$shards" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The same job, for the shards listed above: the build it restores is the
+  # one every shard ran, and the results it uploads take the name the dropped
+  # shard would have given them, so the report reads them like any other.
+  ios-sim-nocodegen-suite-retry:
+    name: "Julia test suite, IOS_CODEGEN=0 simulator (shard ${{ matrix.shard }}, run again)"
+    needs: [ios-sim-nocodegen, ios-sim-nocodegen-unrun]
+    if: ${{ !cancelled() && needs.ios-sim-nocodegen-unrun.outputs.shards != '' }}
+    runs-on: macos-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.ios-sim-nocodegen-unrun.outputs.shards) }}
+    env: *shard-env
+    steps: *shard-steps
+
   # One summary for the whole suite, and the check that every listed test came
   # back with a result: a shard that died or was cancelled leaves its tests
   # `lost`, which fails here even if every shard that finished was green.
   ios-sim-nocodegen-report:
     name: Julia test suite report (IOS_CODEGEN=0 simulator)
-    needs: [ios-sim-nocodegen, ios-sim-nocodegen-suite]
+    needs: [ios-sim-nocodegen, ios-sim-nocodegen-suite, ios-sim-nocodegen-suite-retry]
     if: ${{ !cancelled() && needs.ios-sim-nocodegen.outputs.shards != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15

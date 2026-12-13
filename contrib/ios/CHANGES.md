@@ -512,10 +512,12 @@ because the expensive pieces are shared:
    it into shards, and publishes the build for them.
 5. **`ios-sim-nocodegen-suite`** runs Julia's test suite against that one
    build, one shard per runner and one simulator process per test set, so a
-   crash or hang costs only that set.  **`ios-sim-nocodegen-report`** merges
+   crash or hang costs only that set.  A shard GitHub drops before it starts
+   (no macOS runner to be had) is run once more by
+   **`ios-sim-nocodegen-suite-retry`**.  **`ios-sim-nocodegen-report`** merges
    the shards into one job summary.  Nothing is skipped: a set that fails,
    errors, crashes, times out, or never starts because its shard ran out of
-   time fails the run and is listed.
+   time or was never run fails the run and is listed.
 6. **`ios-build`** builds the device slice with the default `IOS_CODEGEN=0`
    and verifies the artifacts (arm64 `IOS` platform, `Package.swift`, `libgit2`
    OpenSSL + SecTrust, no GPL SuiteSparse, no `libjulia-codegen`/`libLLVM`).
