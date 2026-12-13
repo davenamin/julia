@@ -97,9 +97,15 @@ function ios_runtest(name::AbstractString, seed::UInt128)
 
     # A fresh module per test, named as upstream names it, so a test that
     # inspects its own module name (several print `curmod_str`) sees the same
-    # shape it would under runtests.jl.
-    mod_name = Symbol("Test", rand(1:100), "Main_", replace(name, '/' => '_'))
-    m = @eval(Main, module $mod_name end)
+    # shape it would under runtests.jl.  SharedArrays runs in Main, as upstream
+    # runs it (`isolate = false`): its workers deserialize closures the test
+    # defines, and a worker has only Main to find their module in.
+    m = if name == "SharedArrays"
+        Main
+    else
+        mod_name = Symbol("Test", rand(1:100), "Main_", replace(name, '/' => '_'))
+        @eval(Main, module $mod_name end)
+    end
     @eval(m, using Test, Random)
 
     # Error hints accumulate across loads and change what `errorshow` tests

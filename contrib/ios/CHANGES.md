@@ -470,7 +470,8 @@ carries `test/` only when built with `IOS_STAGE_TESTS=1`.  Two drivers:
   interpreter.  The tier steps keep its selection small; the sharded suite
   runs the whole default selection through it, one test set per process.  It
   reuses `choosetests.jl` for selection and mirrors
-  `testdefs.jl`'s per-test isolation; where upstream discards a worker
+  `testdefs.jl`'s per-test isolation, SharedArrays running in `Main` as it
+  does upstream; where upstream discards a worker
   process after each test set, this driver restores `DEPOT_PATH`,
   `LOAD_PATH`, `ENV` and the active project itself.  Like upstream's runner
   and its workers, it has `using Distributed` in `Main`, which some tests
