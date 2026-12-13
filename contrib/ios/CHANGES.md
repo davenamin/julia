@@ -350,6 +350,15 @@ merge has to look at even if it never builds for iOS:
   interpreted call hashed its argument types and searched the method cache.
   Interpreted code runs a third to a half faster for it, and an `@test`,
   whose two `ScopedValue` reads are interpreted on iOS, about 40%.
+- A top-level thunk that `jl_toplevel_eval_flex` sends to be compiled, as it
+  does one with a loop unless run with `--compile=min`, is interpreted as
+  top-level code when there is no codegen (`jl_fptr_interpret_call`).  It
+  was run as a function body, where the `latestworld` that lowering puts
+  after an `@eval`, and other top-level-only statements, are misplaced; so a
+  julia without codegen and without `--compile=min` could not run Dates'
+  `for ... @eval @doc ...` loop and could not precompile Dates ("unsupported
+  or misplaced expression latestworld").  Codegen compiles such a thunk
+  with both as statements.
 - `exec_options` (`base/client.jl`) looks up `Distributed.process_opts`, and
   the other functions it calls in a module it has just loaded, with
   `@invokelatest`, in the world that defined them.  It looked them up in its

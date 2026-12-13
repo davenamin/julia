@@ -1008,7 +1008,11 @@ jl_value_t *NOINLINE jl_fptr_interpret_call(jl_value_t *f, jl_value_t **args, ui
     s->mi = mi;
     s->ci = ci;
     JL_GC_ENABLEFRAME(s);
-    jl_value_t *r = eval_body(stmts, s, 0, 0);
+    // A top-level thunk that jl_toplevel_eval_flex sent to be compiled (it has
+    // loops) runs here when there is no codegen.  Run it as top-level code, as
+    // codegen compiles it: `latestworld` and top-level-only expressions are
+    // statements there (src/codegen.cpp), and misplaced in a function body.
+    jl_value_t *r = eval_body(stmts, s, 0, jl_is_module(mi->def.value));
     JL_GC_POP();
     return r;
 }
