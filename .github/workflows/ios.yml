@@ -1154,6 +1154,24 @@ jobs:
           fi
           nm -n "$sysimg" | grep -E -B3 -A3 '_(julia|jfptr)_backtrace_[0-9]+(\.[0-9]+)?$' | head -40
 
+      # REPL's "Dummy Pkg prompt" test starts a bare `julia`, without the
+      # --compile=min the harness passes, in an empty depot, and Dates failed
+      # to precompile there (Dates/src/query.jl:130) while it precompiles in
+      # the step above.  Show the error whole, next to the same with
+      # --compile=min.
+      - name: Precompile Dates in an empty depot, with and without --compile=min
+        continue-on-error: true
+        run: |
+          for flags in "" "--compile=min"; do
+              depot=$(mktemp -d "$RUNNER_TEMP/dates-depot.XXXXXX")
+              echo "== julia $flags --startup-file=no -e 'using Dates', depot $depot"
+              rc=0
+              SIMCTL_CHILD_JULIA_DEPOT_PATH="$depot" xcrun simctl spawn "$SIM_UDID" \
+                  "$PWD/ios-out/julia-runtime-resources/bin/julia" $flags --startup-file=no \
+                  -e 'using Dates; println("Dates loaded: ", pathof(Dates))' 2>&1 || rc=$?
+              echo "== exit $rc"
+          done
+
       # The shards have their copy.  What runs from here on is the shape of an
       # app, which has neither a julia executable (whose presence turns
       # simulator-runtests' precompilation back on) nor stdlib caches.
