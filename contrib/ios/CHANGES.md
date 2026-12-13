@@ -369,6 +369,10 @@ merge has to look at even if it never builds for iOS:
   was precompiled: REPL's dependencies, so no REPL could be loaded from a
   fresh depot.  Given the `jl_get_function_id` fallback above, stock Julia
   does the same with `JULIA_LOAD_CODEGEN_LIB=0 --pkgimages=no`.
+- `test/precompile.jl` asks whether `use_pkgimages` is `1` where it read it
+  as a `Bool`, which throws `InexactError` for `existing` (`2`): the setting
+  a julia without codegen runs with, as above.  Stock Julia fails the same
+  way with `--pkgimages=existing`.
 - Without codegen, a code instance that an external `AbstractInterpreter`
   made, and whose source it gave the JIT (`jl_add_codeinst_to_jit`), runs
   that source in the interpreter.  `codegen-stubs.c`'s
