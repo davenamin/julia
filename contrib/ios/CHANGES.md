@@ -348,7 +348,10 @@ merge has to look at even if it never builds for iOS:
   in its one specialization, and `jl_compile_method_internal` went looking
   for a generator it does not have and segfaulted: stock Julia does the same
   under `--compile=min`.  Now that code instance is marked to run in the
-  interpreter, which `jl_interpret_opaque_closure` already could.
+  interpreter, which `jl_interpret_opaque_closure` already could.  The
+  interpreter's frame for it carries that method instance and code
+  instance, as a compiled closure's frame does, so a backtrace names the
+  closure's method rather than top-level code (`opaque_closure` checks it).
 - The interpreter (`interpreter.c`) calls a builtin's or intrinsic's C
   function directly, as compiled code does, and passes other calls to
   `jl_apply_generic_at` (`gf.c`) with the call expression as the call site.
