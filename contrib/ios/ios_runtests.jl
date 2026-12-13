@@ -54,6 +54,12 @@ let host = get(ENV, "IOS_HOST_PATH", "")
     isempty(host) || (ENV["PATH"] = join(filter(!isempty, [host, get(ENV, "PATH", "")]), ':'))
 end
 
+# julia_ios_init sets JULIA_PROJECT to the app's resources, for this process to
+# start in; it has done so by now.  A julia a test starts would inherit it and
+# take that project as its own, where upstream's has none (loading.jl checks a
+# child's default project), so it is not passed on.
+delete!(ENV, "JULIA_PROJECT")
+
 const IOS_TEST_CHOICES = isdefined(Main, :IOS_TEST_ARGS) ?
     convert(Vector{String}, Main.IOS_TEST_ARGS) : copy(ARGS)
 

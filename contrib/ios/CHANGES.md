@@ -475,7 +475,9 @@ carries `test/` only when built with `IOS_STAGE_TESTS=1`.  Two drivers:
   process after each test set, this driver restores `DEPOT_PATH`,
   `LOAD_PATH`, `ENV` and the active project itself.  Like upstream's runner
   and its workers, it has `using Distributed` in `Main`, which some tests
-  rely on; with no workers added, every `remotecall` runs in-process.
+  rely on; with no workers added, every `remotecall` runs in-process.  It
+  drops the `JULIA_PROJECT` that `julia_ios_init` sets, which would otherwise
+  give every julia a test starts the app's resources as its project.
 
 Test sets that need a subprocess (`spawn`, `cmdlineargs`, `precompile`, most
 of `loading`) cannot run on a device.  The tier steps leave them out.  The
