@@ -949,8 +949,13 @@ jobs:
           println("raw /bin/echo: ", raw_spawn("/bin/echo", "raw echo"))
           println("raw julia: ", raw_spawn(joinpath(Sys.BINDIR, "julia"), "--version"))
           ok = true
+          # The last is given an environment of its own (HOME alone: the
+          # simulator's passwd database has no entry for the runner's uid), into
+          # which Base carries the simulator's DYLD_* and SIMULATOR_* variables.
           for cmd in (`echo host tools start`, `/bin/echo host tools start by path`,
-                      `$(Base.julia_cmd()) --startup-file=no -e 'println("a nested julia starts")'`)
+                      `$(Base.julia_cmd()) --startup-file=no -e 'println("a nested julia starts")'`,
+                      setenv(`$(Base.julia_cmd()) --startup-file=no -e 'println("a julia with an environment of its own starts")'`,
+                             "HOME" => homedir()))
               try
                   print(read(cmd, String))
               catch err
@@ -963,45 +968,6 @@ jobs:
           xcrun simctl spawn "$SIM_UDID" "$PWD/ios-out/julia-runtime-resources/bin/julia" \
               -J "$PWD/build-ios-sim/install/Frameworks/JuliaSysimage.framework/JuliaSysimage" \
               --compile=min --startup-file=no "$RUNNER_TEMP/spawncheck.jl"
-
-      # Diagnostic, not a gate.  A julia a test starts with an environment of
-      # its own (setenv) dies on SIGKILL in the simulator (threads' "spawn
-      # lots of tasks", InteractiveUtils' versioninfo), though Base carries
-      # the simulator's DYLD_* variables into it and the same julia with the
-      # whole environment starts.  This starts one without each of the other
-      # variables in turn, and with each alone, to name the one it needs.
-      - name: Find what a julia started with an environment of its own needs
-        continue-on-error: true
-        timeout-minutes: 15
-        env:
-          SIMCTL_CHILD_IOS_HOST_PATH: /usr/bin:/bin:/usr/sbin:/sbin
-          SIMCTL_CHILD_JULIA_BINDIR: ${{ github.workspace }}/ios-out/julia-runtime-resources/bin
-        run: |
-          cat > "$RUNNER_TEMP/envcheck.jl" <<'EOF'
-          cmd = `$(Base.julia_cmd()) --startup-file=no -e 'print("started")'`
-          function outcome(env; output=false)
-              out = IOBuffer()
-              p = run(pipeline(ignorestatus(setenv(cmd, env)); stdout=out, stderr=out))
-              s = p.termsignal != 0 ? "signal $(p.termsignal)" : "exit $(p.exitcode)"
-              text = String(take!(out))
-              return output ? s * "\n" * text : s
-          end
-          names = sort!([k for k in keys(ENV) if !startswith(k, "DYLD_")])
-          given(ks) = String[k * "=" * ENV[k] for k in ks]
-          println("variables besides DYLD_*: ", join(names, " "))
-          println("whole environment, inherited: ", outcome(nothing))
-          println("all of them, given:           ", outcome(given(names)))
-          println("none of them:                 ", outcome(String[]; output=true))
-          for k in names
-              println("without ", rpad(k, 28), " ", outcome(given(filter(!=(k), names))))
-          end
-          for k in names
-              println("only    ", rpad(k, 28), " ", outcome(given([k])))
-          end
-          EOF
-          xcrun simctl spawn "$SIM_UDID" "$PWD/ios-out/julia-runtime-resources/bin/julia" \
-              -J "$PWD/build-ios-sim/install/Frameworks/JuliaSysimage.framework/JuliaSysimage" \
-              --compile=min --startup-file=no "$RUNNER_TEMP/envcheck.jl"
 
       # Interpreted test sets take from about as long as stock julia's
       # --compile=min to ten times as long (intfuncs, numbers), measured on

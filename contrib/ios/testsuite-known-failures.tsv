@@ -66,6 +66,8 @@ CompilerSupportLibraries_jll	stdlib/CompilerSupportLibraries_jll/test/runtests.j
 CompilerSupportLibraries_jll	stdlib/CompilerSupportLibraries_jll/test/runtests.jl:9	not-shipped	libgcc_s, libgfortran, libstdc++ and libgomp: iOS ships no build of it
 FileWatching	stdlib/FileWatching/test/runtests.jl:187	ios	libuv watches folders with kqueue on iOS (FSEvents is macOS only), which names the folder, not the file
 InteractiveUtils	stdlib/InteractiveUtils/test/highlighting.jl:46 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:257	simulator	a julia started with an environment of its own that has no HOME: the simulator's passwd database has no entry for the runner's uid, so homedir() has nothing for the default depot and Base's init exits 1 (stock julia does the same for a uid with no passwd entry)
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:259	simulator	a julia started with an environment of its own that has no HOME: the simulator's passwd database has no entry for the runner's uid, so homedir() has nothing for the default depot and Base's init exits 1 (stock julia does the same for a uid with no passwd entry)
 InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:553	codegen	code_llvm/code_native, which need the code generator
 InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:557	codegen	code_llvm/code_native, which need the code generator
 InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:561	codegen	code_llvm/code_native, which need the code generator
@@ -277,6 +279,7 @@ syntax	test/syntax.jl:1968	interpreter	an @allocated/@allocations bound met by c
 sysinfo	test/sysinfo.jl:10	not-shipped	libLLVM (Base.libllvm_path): iOS ships no build of it
 sysinfo	test/sysinfo.jl:11	not-shipped	libLLVM (Base.libllvm_path): iOS ships no build of it
 sysinfo	test/sysinfo.jl:47 (outside @test)	simulator	username(): the simulator's passwd database has no entry for the runner's uid
+threads	test/threads.jl:328	simulator	a julia started with an environment of its own that has no HOME: the simulator's passwd database has no entry for the runner's uid, so homedir() has nothing for the default depot and Base's init exits 1 (stock julia does the same for a uid with no passwd entry)
 tuple	test/tuple.jl:448	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 tuple	test/tuple.jl:479	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 tuple	test/tuple.jl:794	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
