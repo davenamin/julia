@@ -285,11 +285,23 @@ def cmd_partition(a):
 SUMMARY_ROW_RE = re.compile(r"^\s*\S.*\|\s")
 
 
+CLIPPED_ERROR_RE = re.compile(r"ERROR: .{0,300}")
+
+
 def clip(line, width):
-    """A line cut to `width` characters, saying how many it lost."""
+    """A line cut to about `width` characters, saying how many it lost.  The
+    head and tail are kept, and so is any `ERROR: ...` in between: a child
+    process shares the harness's output pipe, and what it prints can land in
+    the middle of a long line the harness was still writing."""
     if len(line) <= width:
         return line
-    return line[:width] + " [... %d more characters ...]" % (len(line) - width)
+    tail = width // 4
+    head = width - tail
+    middle = line[head:len(line) - tail]
+    errors = [m.group(0) for m in CLIPPED_ERROR_RE.finditer(middle)][:3]
+    found = "".join(" [... %s ...]" % e for e in errors)
+    return "%s [... %d characters cut ...]%s %s" % (
+        line[:head], len(middle), found, line[len(line) - tail:])
 
 
 def failure_sites(lines, most=80):
