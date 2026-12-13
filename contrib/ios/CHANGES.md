@@ -60,6 +60,7 @@ Almost every change is conditional on `IOS=1` in the build or on the
 | `stdlib/patches/Pkg-spawn-free-gzip.patch` | In-process gzip and zstd decompression for Pkg. |
 | `stdlib/patches/LinearAlgebra-ios-accelerate.patch` | Forwards Apple's Accelerate over OpenBLAS on iOS. |
 | `stdlib/patches/LinearAlgebra-lapack-min-workspace.patch` | Clamps every LAPACK workspace size queried by the wrappers to at least 1. |
+| `stdlib/patches/Distributed-concurrent-fetch.patch` | Keeps one of several concurrent `fetch`es of a `Future` from waiting forever on the value's owner. |
 | `contrib/ios/README.md` | Build guide documenting all scripts, options, recipes, Xcode integration, and testing. |
 | `contrib/ios/Makefile` | Bundles each built library as its own framework, verifies load commands/platforms/exclusions, generates dSYMs, strips DWARF, and signs them. |
 | `contrib/ios/build-xcframework.sh` | Builds both slices, combines them into xcframeworks, stages `julia-runtime-resources/` (rejecting stray dylibs), and emits a local SwiftPM `Package.swift`. |
@@ -277,9 +278,21 @@ directory is separate from `deps/patches/` because the two namespaces overlap
   `BLAS.forward_accelerate!` and `BLAS.report`, and forwards Accelerate over
   OpenBLAS when LinearAlgebra loads on iOS.  OpenBLAS remains the complete
   fallback; `APPSTORE.md` covers the details.
+- `stdlib/patches/Distributed-concurrent-fetch.patch` — `fetch` of a `Future`
+  whose value another process holds caches the value and has the owner delete
+  its reference.  Concurrent fetches of one `Future` each found the cache
+  empty and asked the owner, and the first answer, and the delete, could come
+  back while a later request was still being sent; the owner answered that
+  request with a new, empty reference, which nothing fills, and that fetch
+  waited forever.  Distributed's own test of it (issue #23109, "should not
+  hang") hangs on stock 1.13.5 under `--compile=min --pkgimages=no`, on its
+  third run in a loop, and the `Distributed` test set ran past the
+  simulator's 150-minute limit with no output.  The fetches asking the owner
+  are now counted, each from before it looks at the cache, and the last of
+  them to finish sends the delete.
 
-These are patches because Downloads, Pkg, and LinearAlgebra are external
-stdlibs pinned to an upstream commit.
+These are patches because Downloads, Pkg, LinearAlgebra, and Distributed are
+external stdlibs pinned to an upstream commit.
 
 ## Changes that are not iOS-gated
 
@@ -408,7 +421,8 @@ merge has to look at even if it never builds for iOS:
   called automatically only under `Base.IOS`; the LAPACK wrappers' workspace
   sizes are clamped to at least 1 everywhere, which changes nothing against
   the LAPACK Julia ships and makes empty problems work against Accelerate's
-  older one, whose `dsytrd` and others report 0 and then reject it.
+  older one, whose `dsytrd` and others report 0 and then reject it; and
+  Distributed's concurrent `fetch` of a `Future` is fixed everywhere.
 - Dependency build robustness: `deps/tools/jldownload` retries and removes a
   partial download; GMP is fetched from ftp.gnu.org before gmplib.org; the
   objconv alignment wrapper; host-compiler flags in `CC_FOR_BUILD`-style

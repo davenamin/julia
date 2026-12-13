@@ -555,6 +555,7 @@ else
     DOWNLOADS_REF=$(version_var stdlib/Downloads.version DOWNLOADS_SHA1)
     PKG_REF=$(version_var stdlib/Pkg.version PKG_SHA1)
     LA_REF=$(version_var stdlib/LinearAlgebra.version LINEARALGEBRA_SHA1)
+    DIST_REF=$(version_var stdlib/Distributed.version DISTRIBUTED_SHA1)
 
     # patch | upstream repo | ref | strip level.  Paths inside each patch are
     # repo-relative; the strip level is how many leading components the
@@ -566,6 +567,7 @@ else
       "stdlib/patches/Pkg-spawn-free-gzip.patch|JuliaLang/Pkg.jl|$PKG_REF|1"
       "stdlib/patches/LinearAlgebra-ios-accelerate.patch|JuliaLang/LinearAlgebra.jl|$LA_REF|1"
       "stdlib/patches/LinearAlgebra-lapack-min-workspace.patch|JuliaLang/LinearAlgebra.jl|$LA_REF|1"
+      "stdlib/patches/Distributed-concurrent-fetch.patch|JuliaLang/Distributed.jl|$DIST_REF|1"
     )
 
     workdir=$(mktemp -d)
