@@ -829,6 +829,12 @@ static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip,
         else {
             eval_stmt_value(stmt, s);
         }
+#if defined(_OS_IOS_)
+        if (next_ip <= ip) {
+            jl_gc_safepoint_(ct->ptls);
+            jl_sigint_safepoint(ct->ptls);
+        }
+#endif
         ip = eval_phi(stmts, s, ns, next_ip);
     }
     abort();
