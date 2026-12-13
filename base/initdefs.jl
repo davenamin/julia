@@ -97,7 +97,10 @@ const DEPOT_PATH = String[]
 function append_bundled_depot_path!(DEPOT_PATH)
     path = abspath(Sys.BINDIR, "..", "local", "share", "julia")
     path in DEPOT_PATH || push!(DEPOT_PATH, path)
-    path = abspath(Sys.BINDIR, Base.DATAROOTDIR, "julia")
+    # An iOS app's resources are its bundled depot: julia_ios_init points
+    # BINDIR at <resources>/bin and keeps artifacts and caches in <resources>,
+    # with share/julia below it.
+    path = IOS ? dirname(abspath(Sys.BINDIR, "..")) : abspath(Sys.BINDIR, DATAROOTDIR, "julia")
     path in DEPOT_PATH || push!(DEPOT_PATH, path)
     return DEPOT_PATH
 end

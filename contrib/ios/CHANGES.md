@@ -258,6 +258,16 @@ directory is separate from `deps/patches/` because the two namespaces overlap
 - `julia.h` — includes `julia_version.h` with quotes, so the header resolves
   beside `julia.h` inside a framework's `Headers/`.
 
+## Base
+
+- `base/initdefs.jl` — on iOS the bundled depot is the resources directory,
+  the parent of `Sys.BINDIR`, which is where `julia_ios_init` puts the depot
+  and where its artifacts and caches are.  Stock Julia's is `share/julia`,
+  which on iOS holds only sources.  The bundled depot is what an empty entry
+  in `JULIA_DEPOT_PATH` stands for (`"$tmp:"` is `tmp` and then the bundled
+  depot) and where `Base.require_stdlib`, which REPL uses to load Pkg's REPL
+  mode, looks for stdlib caches.
+
 ## Standard library
 
 - `CompilerSupportLibraries_jll`, `OpenBLAS_jll` — do not load the GCC
