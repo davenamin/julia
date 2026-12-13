@@ -21,7 +21,7 @@ script is every step of that which is not plain shell:
              write the job summary.
 
 Nothing is skipped.  Every test the selection names ends with exactly one
-status, and anything but `pass` fails the job that reports it:
+status:
 
   pass      the test set ran and passed
   fail      the test set ran, and @test failures or errors were recorded
@@ -32,6 +32,17 @@ status, and anything but `pass` fails the job that reports it:
   timeout   killed after the per-test time limit
   not-run   never started, because the shard's time budget ran out first
   lost      no result at all: the shard that owned it did not finish
+
+Where a test did not pass, the places it failed are its failure sites: the
+file and line of each @test that failed or errored, named as the repository
+names the file (test/foo.jl, stdlib/<Pkg>/test/foo.jl, Compiler/test/foo.jl),
+and `error`, `crash` or `timeout` for a test that ended that way.
+testsuite-known-failures.tsv lists the sites known to fail in this port, and
+why.  A job fails for a site that is not listed, and for any test that is
+missing, not run or lost; a test failing only where listed is reported, with
+its reason, without failing the job.  A listed site that a finished test got
+past without failing is reported too, so that the list does not outlive its
+failures.
 """
 
 import argparse
@@ -111,6 +122,13 @@ def step_summary(markdown):
 
 # ---------------------------------------------------------------------------
 # The harness, as `simctl spawn` runs it.
+
+
+def add_known_failures_arg(p):
+    p.add_argument("--known-failures",
+                   default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                        "testsuite-known-failures.tsv"),
+                   help="TSV of test, failure site, kind, why (default: beside this script)")
 
 
 def add_harness_args(p):
@@ -325,6 +343,117 @@ def failure_sites(lines, most=80):
     return out + [""]
 
 
+def site_of(path):
+    """A failed @test's `file:line`, with the file named as the repository
+    names it, whichever tree or temporary directory it ran from."""
+    p = re.sub(r"^.*?/julia-runtime-resources/", "", path)
+    p = re.sub(r"^share/julia/stdlib/v\d+\.\d+/", "stdlib/", p)
+    p = re.sub(r"^share/julia/", "", p)
+    p = re.sub(r"^.*?/ios-tests/[^/]+/", "<tmp>/", p)
+    return re.sub(r"\bjl_[A-Za-z0-9]{6}\b", "jl_XXXXXX", p)
+
+
+# Where an exception outside any @test came from: a frame of its stack, and the
+# expression of a file whose include it stopped, which a LoadError names.
+FRAME_RE = re.compile(r"^\s+@ \S+ (\S+:\d+)", re.M)
+DRIVER_SITE_RE = re.compile(r"^test/ios_runtests\.jl:\d+$")
+TEST_TREE_RE = re.compile(r"^(test/|Compiler/test/|Compiler/extras/|stdlib/[^/]+/test/|<tmp>/)")
+LOAD_ERROR_AT_RE = re.compile(r"in expression starting at (\S+:\d+)")
+
+# Statuses that are a site of their own, and those no list can excuse.
+STATUS_SITES = ("error", "crash", "timeout")
+NEVER_KNOWN = ("missing", "not-run", "lost")
+
+
+def sites_of(text, status):
+    """The failure sites of one test's log, in order: each @test that failed
+    or errored, and the status itself for one that errored outside any
+    @test, crashed or timed out.  A failure with no site in its log is
+    `unlocated`, which a list can name like any other."""
+    if status == "pass" or status in NEVER_KNOWN:
+        return []
+    found = [m for m in FAILURE_SITE_RE.finditer(text) if m[2]]
+    sites = set()
+    for i, m in enumerate(found):
+        site = site_of(m[2])
+        rest = text[m.end():found[i + 1].start() if i + 1 < len(found) else len(text)]
+        if rest.lstrip().startswith("Got exception outside of a @test"):
+            # The site is a whole testset, so say where in it: the expression
+            # of the test file that stopped, for the driver's testset around
+            # the whole file, and the innermost frame of the stack that is in
+            # the tests.
+            if DRIVER_SITE_RE.match(site):
+                where = LOAD_ERROR_AT_RE.search(rest)
+                site = site_of(where[1]) if where else site
+            frame = next((f for f in (site_of(f[1]) for f in FRAME_RE.finditer(rest))
+                          if TEST_TREE_RE.match(f) and not DRIVER_SITE_RE.match(f)), None)
+            site += " (outside @test%s)" % (", from " + frame if frame and frame != site else "")
+        sites.add(site)
+    sites = sorted(sites)
+    if status in STATUS_SITES:
+        sites.append(status)
+    elif not sites:
+        sites.append("unlocated")
+    return sites
+
+
+# Why a site is known to fail.  Each says what would have to change for the
+# test to pass, so that the list can be read for what the port lacks.
+KNOWN_KINDS = {
+    "codegen": "needs native code generation (LLVM IR, native code, codegen-only intrinsics)",
+    "interpreter": "a difference that interpreting rather than compiling makes",
+    "pkgimages": "needs package images (native code in caches), which need codegen",
+    "not-shipped": "a library or executable iOS has no build of",
+    "ios": "iOS itself: its packaging, file system or process rules",
+    "simulator": "the simulator's process environment, which a device does not have",
+    "slow": "outlives the time limit interpreted, though it does not hang",
+    "upstream": "fails the same way in stock Julia",
+}
+
+
+def load_known(path):
+    """{test: {site: (kind, why)}} from testsuite-known-failures.tsv."""
+    known = {}
+    if not path or not os.path.exists(path):
+        return known
+    with open(path) as f:
+        for n, line in enumerate(f, 1):
+            line = line.rstrip("\n")
+            if not line.strip() or line.startswith("#"):
+                continue
+            parts = line.split("\t")
+            where = "%s:%d" % (path, n)
+            if len(parts) != 4 or not all(p.strip() for p in parts):
+                die("%s: want test, site, kind and why, tab-separated" % where)
+            test, site, kind, why = parts
+            if kind not in KNOWN_KINDS:
+                die("%s: kind %r is not one of %s" % (where, kind, ", ".join(KNOWN_KINDS)))
+            if site in NEVER_KNOWN:
+                die("%s: a test that is %s is never a known failure" % (where, site))
+            if site in known.get(test, {}):
+                die("%s: %s at %s is listed twice" % (where, test, site))
+            known.setdefault(test, {})[site] = (kind, why)
+    return known
+
+
+def judge(r, known):
+    """(new, cleared) for one result: the sites where it failed that the list
+    does not name, and the listed sites it ran past without failing.  Only a
+    test that ran to its end (passed or failed) clears a site: one that
+    stopped early may not have reached it."""
+    listed = known.get(r["test"], {})
+    if r["status"] in NEVER_KNOWN:
+        return [r["status"]], []
+    sites = r.get("sites")
+    if sites is None:  # a result from before sites were recorded
+        sites = [] if r["status"] == "pass" else ["unlocated"]
+    new = [s for s in sites if s not in listed]
+    cleared = []
+    if r["status"] in ("pass", "fail"):
+        cleared = [s for s in listed if s not in sites]
+    return new, cleared
+
+
 def excerpt(text, limit=400, tail=12, width=3000):
     """The failing log from its first error on, without the Test Summary
     table's per-testset rows, which are most of its length and say nothing
@@ -428,7 +557,8 @@ def run_one(a, test, timeout, logdir):
         text = f.read().decode("utf-8", "replace")
     status, detail, counts = classify(test, text, rc, timed_out, timeout)
     r = dict(test=test, status=status, detail=detail, seconds=round(elapsed, 1),
-             rc=rc, shard=a.shard, log=os.path.basename(log_path), **counts)
+             rc=rc, shard=a.shard, log=os.path.basename(log_path),
+             sites=sites_of(text, status), **counts)
     if status != "pass":
         r["excerpt"] = excerpt(text)[:60000]
     return r
@@ -442,6 +572,7 @@ def cmd_run(a):
     os.makedirs(a.depot_root, exist_ok=True)
     results_path = os.path.join(a.out_dir, "results.jsonl")
     open(results_path, "w").close()
+    known = load_known(a.known_failures)
 
     start = time.monotonic()
     deadline = start + a.budget_minutes * 60
@@ -461,8 +592,10 @@ def cmd_run(a):
             with open(results_path, "a") as f:
                 f.write(json.dumps(r) + "\n")
             n = len(results)
-            line = "[%3d/%d] %-7s %8.1fs  %s" % (n, len(tests), r["status"].upper(),
-                                                r["seconds"], r["test"])
+            new, cleared = judge(r, known)
+            # KNOWN: did not pass, but failed only where the list says it does.
+            shown = "KNOWN" if r["status"] != "pass" and not new else r["status"].upper()
+            line = "[%3d/%d] %-7s %8.1fs  %s" % (n, len(tests), shown, r["seconds"], r["test"])
             if r["status"] == "pass":
                 print(line + "  (%d passed)" % r["passes"], flush=True)
             elif not r.get("excerpt"):
@@ -471,6 +604,14 @@ def cmd_run(a):
                 print("::group::" + line + "  -- " + r["detail"], flush=True)
                 print(r["excerpt"], flush=True)
                 print("::endgroup::", flush=True)
+            sites = r.get("sites") or []
+            if sites:
+                print("    failure sites (%d, %d not listed as known): %s"
+                      % (len(sites), len(new), ", ".join(
+                          s + ("" if s in known.get(r["test"], {}) else " [new]") for s in sites)),
+                      flush=True)
+            if cleared:
+                print("    listed as known but did not fail: " + ", ".join(cleared), flush=True)
 
     def worker():
         while True:
@@ -505,19 +646,32 @@ def cmd_run(a):
                        wall_seconds=round(wall, 1)), f)
 
     bad = [r for r in results if r["status"] != "pass"]
+    judged = {r["test"]: judge(r, known) for r in results}
+    unexpected = [r for r in bad if judged[r["test"]][0]]
     by = {s: sum(r["status"] == s for r in results) for s in STATUSES}
-    log("shard %s: %s in %s" % (
-        a.shard, ", ".join("%d %s" % (v, k) for k, v in by.items() if v), span(wall)))
+    log("shard %s: %s in %s; %d not passing where not known to fail" % (
+        a.shard, ", ".join("%d %s" % (v, k) for k, v in by.items() if v), span(wall),
+        len(unexpected)))
     for r in bad:
-        print("::error title=iOS test %s (%s)::%s" % (r["test"], r["status"], r["detail"]), flush=True)
-    md = ["### Shard %s: %d/%d passed in %s\n\n" % (a.shard, by["pass"], len(tests), span(wall))]
+        new = judged[r["test"]][0]
+        if new:
+            print("::error title=iOS test %s (%s)::%s; failed where not known to: %s"
+                  % (r["test"], r["status"], r["detail"], ", ".join(new)), flush=True)
+    for r in results:
+        cleared = judged[r["test"]][1]
+        if cleared:
+            print("::warning title=iOS test %s::listed as failing at %s, but did not"
+                  % (r["test"], ", ".join(cleared)), flush=True)
+    md = ["### Shard %s: %d/%d passed in %s; %d failed where not known to\n\n"
+          % (a.shard, by["pass"], len(tests), span(wall), len(unexpected))]
     if bad:
-        md.append("| test | status | time | detail |\n|---|---|---:|---|\n")
+        md.append("| test | status | known | time | detail |\n|---|---|---|---:|---|\n")
         for r in sorted(bad, key=lambda r: r["test"]):
-            md.append("| `%s` | %s | %s | %s |\n" % (r["test"], r["status"], span(r["seconds"]),
-                                                   md_cell(r["detail"])))
+            md.append("| `%s` | %s | %s | %s | %s |\n" % (
+                r["test"], r["status"], "no" if judged[r["test"]][0] else "yes",
+                span(r["seconds"]), md_cell(r["detail"])))
     step_summary("".join(md) + "\n")
-    sys.exit(1 if bad else 0)
+    sys.exit(1 if unexpected else 0)
 
 
 # ---------------------------------------------------------------------------
@@ -559,11 +713,20 @@ def cmd_report(a):
     bad = [r for r in rows if r["status"] != "pass"]
     seeds = sorted({str(m.get("seed")) for m in metas if m.get("seed")})
     total_tests = sum(r.get("passes", 0) for r in rows)
+    known = load_known(a.known_failures)
+    judged = {r["test"]: judge(r, known) for r in rows}
+    unexpected = [r for r in bad if judged[r["test"]][0]]
+    as_known = [r for r in bad if not judged[r["test"]][0]]
+    cleared = [(r["test"], s) for r in rows for s in judged[r["test"]][1]]
+    unselected = sorted(set(known) - set(expected))
 
     md = ["## %s\n\n" % a.title,
           "%d of %d test sets passed (%d individual `@test`s passed in those that reported)."
           % (by["pass"], len(expected), total_tests),
           "  Seed: `%s`.\n\n" % (", ".join(seeds) or "random"),
+          "**%d failed where not known to**; %d failed only where "
+          "`contrib/ios/testsuite-known-failures.tsv` says they do.\n\n"
+          % (len(unexpected), len(as_known)),
           "| status | test sets |\n|---|---:|\n"]
     md += ["| %s | %d |\n" % (s, n) for s, n in by.items() if n]
     md.append("\n")
@@ -572,23 +735,46 @@ def cmd_report(a):
         for m in sorted(metas, key=lambda m: int(m["shard"])):
             md.append("| %s | %d | %s |\n" % (m["shard"], m["tests"], span(m["wall_seconds"])))
         md.append("\n</details>\n\n")
-    if bad:
-        md.append("### Not passing (%d)\n\n| test | status | shard | time | detail |\n"
-                  "|---|---|---:|---:|---|\n" % len(bad))
-        for r in sorted(bad, key=lambda r: (STATUSES.index(r["status"]), r["test"])):
-            md.append("| `%s` | %s | %s | %s | %s |\n" % (
+    if unexpected:
+        md.append("### Failed where not known to (%d)\n\n| test | status | shard | time | "
+                  "new failure sites | detail |\n|---|---|---:|---:|---|---|\n" % len(unexpected))
+        for r in sorted(unexpected, key=lambda r: (STATUSES.index(r["status"]), r["test"])):
+            new = judged[r["test"]][0]
+            md.append("| `%s` | %s | %s | %s | %s | %s |\n" % (
                 r["test"], r["status"], r.get("shard", "?"), span(r.get("seconds", 0)),
+                md_cell(", ".join(new[:6]) + (" and %d more" % (len(new) - 6) if len(new) > 6 else "")),
                 md_cell(r.get("detail", ""))))
-        md.append("\n### Excerpts\n\n")
+        md.append("\n")
+    if cleared:
+        md.append("### Listed as known failures, but did not fail (%d)\n\n"
+                  "Take these out of the list if they keep passing.\n\n"
+                  "| test | site | kind |\n|---|---|---|\n" % len(cleared))
+        md += ["| `%s` | `%s` | %s |\n" % (t, s, known[t][s][0]) for t, s in cleared]
+        md.append("\n")
+    if as_known:
+        md.append("<details><summary>Failed only where known to (%d)</summary>\n\n"
+                  "| test | status | sites | kinds | detail |\n|---|---|---:|---|---|\n" % len(as_known))
+        for r in sorted(as_known, key=lambda r: r["test"]):
+            kinds = sorted({known[r["test"]][s][0] for s in r.get("sites", [])})
+            md.append("| `%s` | %s | %d | %s | %s |\n" % (
+                r["test"], r["status"], len(r.get("sites", [])), ", ".join(kinds),
+                md_cell(r.get("detail", ""))))
+        md.append("\n</details>\n\n")
+    if unselected:
+        md.append("Listed as known failures but not in this selection: %s\n\n"
+                  % ", ".join("`%s`" % t for t in unselected))
+    if bad:
+        md.append("### Excerpts\n\n")
         # A step summary is capped at 1 MiB; the shard logs hold the long form.
         room = 800000 - sum(map(len, md))
-        for r in sorted(bad, key=lambda r: r["test"]):
+        for r in sorted(bad, key=lambda r: (not judged[r["test"]][0], r["test"])):
             if r.get("excerpt"):
                 text = r["excerpt"]
                 if len(text) > 4000:
                     text = text[:4000] + "\n[... the rest is in shard %s's log ...]" % r.get("shard", "?")
-                entry = ("<details><summary><code>%s</code> — %s</summary>\n\n<pre>%s</pre>\n</details>\n\n"
-                         % (html.escape(r["test"]), r["status"], html.escape(text)))
+                entry = ("<details><summary><code>%s</code> — %s%s</summary>\n\n<pre>%s</pre>\n</details>\n\n"
+                         % (html.escape(r["test"]), r["status"],
+                            "" if judged[r["test"]][0] else " (known)", html.escape(text)))
                 if len(entry) > room:
                     md.append("Further excerpts omitted for space; see the shard logs.\n\n")
                     break
@@ -613,11 +799,23 @@ def cmd_report(a):
                 if r["status"] not in ("not-run", "lost"):
                     f.write("%s\t%.1f\t%s\n" % (r["test"], r["seconds"], r["status"]))
 
-    for r in bad:
-        print("::error title=iOS test %s (%s)::%s" % (r["test"], r["status"], r.get("detail", "")))
-    print("%d/%d test sets passed; %s" % (
-        by["pass"], len(expected), ", ".join("%d %s" % (n, s) for s, n in by.items() if n)))
-    sys.exit(1 if bad or not expected else 0)
+    for r in unexpected:
+        print("::error title=iOS test %s (%s)::%s; failed where not known to: %s"
+              % (r["test"], r["status"], r.get("detail", ""), ", ".join(judged[r["test"]][0])))
+    for t, site in cleared:
+        print("::warning title=iOS test %s::listed as failing at %s, but did not" % (t, site))
+    # In the list's own form, for review before any of it goes into the list.
+    rows_new = [(r["test"], s) for r in unexpected for s in judged[r["test"]][0]
+                if s not in NEVER_KNOWN]
+    if rows_new:
+        print("::group::Failure sites not in testsuite-known-failures.tsv (%d)" % len(rows_new))
+        for t, site in rows_new:
+            print("%s\t%s\t?\t?" % (t, site))
+        print("::endgroup::")
+    print("%d/%d test sets passed; %s; %d failed where not known to" % (
+        by["pass"], len(expected), ", ".join("%d %s" % (n, s) for s, n in by.items() if n),
+        len(unexpected)))
+    sys.exit(1 if unexpected or not expected else 0)
 
 
 # ---------------------------------------------------------------------------
@@ -652,6 +850,7 @@ def main():
     p.add_argument("--budget-minutes", type=float, default=330)
     p.add_argument("--tmp-root", default="/tmp/ios-tests",
                    help="short directory under which each process gets its own TMPDIR")
+    add_known_failures_arg(p)
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("report", help="merge the shards' results")
@@ -660,6 +859,7 @@ def main():
     p.add_argument("--results-dir", required=True)
     p.add_argument("--durations-out")
     p.add_argument("--title", default="Julia test suite in the iOS simulator")
+    add_known_failures_arg(p)
     p.set_defaults(func=cmd_report)
 
     a = ap.parse_args()
