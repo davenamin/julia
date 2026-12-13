@@ -574,3 +574,30 @@
          read_tarball_simple(x -> true, tar; buf = buf) do hdr
              Tar.read_data(tar, io; size = hdr.size, buf = buf)
              data[hdr.path] = String(take!(io))
+--- a/src/precompile.jl
++++ b/src/precompile.jl
+@@ -214,7 +214,10 @@
+         return nothing
+     end
+ 
+-    if Base.generating_output() && Base.JLOptions().use_pkgimages != 0
++    # The workload packs its registry with `7z`, which Pkg does not run where
++    # it cannot spawn (see `PlatformEngines.can_spawn`).
++    if Base.generating_output() && Base.JLOptions().use_pkgimages != 0 &&
++            PlatformEngines.can_spawn()
+         ccall(:jl_tag_newly_inferred_enable, Cvoid, ())
+         try
+             pkg_precompile()
+--- a/ext/REPLExt/precompile.jl
++++ b/ext/REPLExt/precompile.jl
+@@ -40,7 +40,9 @@
+         return Base.precompile(Tuple{typeof(Core.kwcall), NamedTuple{(:hint,), Tuple{Bool}}, typeof(REPL.LineEdit.complete_line), REPLExt.PkgCompletionProvider, REPL.LineEdit.PromptState})
+     end
+ 
+-    if Base.generating_output()
++    # The workload packs its registry with `7z`, which Pkg does not run where
++    # it cannot spawn (see `PlatformEngines.can_spawn`).
++    if Base.generating_output() && Pkg.PlatformEngines.can_spawn()
+         ccall(:jl_tag_newly_inferred_enable, Cvoid, ())
+         try
+             pkgreplmode_precompile()
