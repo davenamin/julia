@@ -1227,6 +1227,8 @@ jobs:
 
       - name: Boot a simulator
         run: |
+          # From here on, crash reports are the shard's (see below).
+          echo "SHARD_START=$(date +%s)" >> "$GITHUB_ENV"
           udid=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for r,v in d.items() if 'iOS' in r for x in v if x.get('isAvailable')))")
           echo "using simulator $udid"
           echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
@@ -1271,6 +1273,59 @@ jobs:
       - name: Shut down the simulator
         if: always()
         run: xcrun simctl shutdown "${SIM_UDID:-booted}" || true
+
+      # A process a test started that dies on a signal leaves the test only its
+      # exit status.  macOS writes a crash report for a simulator process that
+      # an exception or the kernel kills (a code-signing, guard or resource
+      # violation among them), naming why; this prints each one the shard's
+      # processes left, so a SIGKILL or SIGABRT in a test's log has its cause
+      # next to it.  It reads the reports and changes no result.
+      - name: Show the crash reports the shard's processes left
+        if: always() && env.SHARD_START != ''
+        run: |
+          python3 - "$SHARD_START" <<'EOF'
+          import glob, json, os, sys
+          start = float(sys.argv[1])
+          reports = []
+          for d in (os.path.expanduser("~/Library/Logs/DiagnosticReports"),
+                    "/Library/Logs/DiagnosticReports"):
+              for p in glob.glob(os.path.join(d, "**", "*.ips"), recursive=True):
+                  try:
+                      if os.path.getmtime(p) >= start:
+                          reports.append(p)
+                  except OSError:
+                      pass
+          reports.sort(key=os.path.getmtime)
+          print("%d crash report(s) since the shard started" % len(reports))
+          for p in reports[:40]:
+              print("\n== %s" % os.path.basename(p))
+              try:
+                  with open(p, errors="replace") as f:
+                      head = json.loads(f.readline())
+                      body = json.loads(f.read() or "{}")
+              except (OSError, ValueError) as err:
+                  print("   unreadable: %s" % err)
+                  continue
+              print("   process: %s (bug type %s) %s" % (head.get("name") or head.get("app_name"),
+                    head.get("bug_type"), body.get("procPath", "")))
+              if body.get("parentProc"):
+                  print("   parent: %s [%s]" % (body.get("parentProc"), body.get("parentPid")))
+              for key in ("exception", "termination", "asi", "ktriageinfo", "vmregioninfo"):
+                  if body.get(key):
+                      print("   %s: %s" % (key, json.dumps(body[key])[:1500]))
+              images = body.get("usedImages") or []
+              threads = body.get("threads") or []
+              ft = body.get("faultingThread")
+              if isinstance(ft, int) and 0 <= ft < len(threads):
+                  print("   thread %d:" % ft)
+                  for fr in (threads[ft].get("frames") or [])[:16]:
+                      i = fr.get("imageIndex")
+                      img = images[i].get("name", "?") if isinstance(i, int) and 0 <= i < len(images) else "?"
+                      print("     %s  %s+%s" % (img, fr.get("symbol", "0x%x" % fr.get("imageOffset", 0)),
+                                               fr.get("symbolLocation", "")))
+          if len(reports) > 40:
+              print("\n(%d more not shown)" % (len(reports) - 40))
+          EOF
 
       # Results and every test set's full log, whatever happened above.
       - uses: actions/upload-artifact@v4
