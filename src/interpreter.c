@@ -1023,6 +1023,12 @@ jl_value_t *jl_interpret_opaque_closure(jl_opaque_closure_t *oc, jl_value_t **ar
 {
     jl_method_t *source = oc->source;
     jl_code_info_t *code = NULL;
+    // The frame's method instance and code instance, as a compiled closure's
+    // frame has them, so that a backtrace names the closure's method.  Only a
+    // code instance holding its code uncompressed can stand for the frame:
+    // StackTraces reads the frame's line info from that code.
+    jl_method_instance_t *frame_mi = NULL;
+    jl_code_instance_t *frame_ci = NULL;
     if (source->source) {
         code = jl_uncompress_ir(source, NULL, (jl_value_t*)source->source);
     }
@@ -1038,6 +1044,10 @@ jl_value_t *jl_interpret_opaque_closure(jl_opaque_closure_t *oc, jl_value_t **ar
             // This can happen if somebody did :new_opaque_closure with broken IR. This is definitely bad
             // and UB, but let's try to be slightly nicer than segfaulting here for people debugging.
             jl_error("Internal Error: Opaque closure with no source at all");
+        }
+        if (jl_is_code_info(src)) {
+            frame_mi = mi;
+            frame_ci = ci;
         }
         code = jl_uncompress_ir(source, ci, src);
     }
@@ -1059,8 +1069,8 @@ jl_value_t *jl_interpret_opaque_closure(jl_opaque_closure_t *oc, jl_value_t **ar
     s->sparam_vals = NULL;
     s->preevaluation = 0;
     s->continue_at = 0;
-    s->mi = NULL;
-    s->ci = NULL;
+    s->mi = frame_mi;
+    s->ci = frame_ci;
     size_t defargs = source->nargs;
     int isva = source->isva;
     assert(isva ? nargs + 2 >= defargs : nargs + 1 == defargs);
