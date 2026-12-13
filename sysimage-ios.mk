@@ -166,7 +166,15 @@ BASE_SRCS := $(sort $(shell find $(JULIAHOME)/base -name \*.jl -and -not -name s
 COMPILER_SRCS := $(BASE_SRCS)
 STDLIB_SRCS := $(JULIAHOME)/base/sysimg.jl $(SYSIMG_STDLIBS_SRCS)
 RELBUILDROOT := $(call rel_path,$(JULIAHOME)/base,$(BUILDROOT)/base)/ # <-- make sure this always has a trailing slash
-RELDATADIR := $(call rel_path,$(JULIAHOME)/base,$(build_datarootdir))/ # <-- make sure this always has a trailing slash
+# The Compiler is included through the host's share directory, not this
+# build's: base/Base.jl records the Compiler's sources relative to
+# Sys.BINDIR/../share, and Sys.BINDIR is the host's while baking
+# (HOST_JULIA_ENV), so through $(build_datarootdir) they came out as
+# ../../<builddir>/usr/share/julia/Compiler/..., which names no file in an
+# install.  The Compiler package stands in for the sysimage's copy only when
+# those paths name its own files (Compiler/src/Compiler.jl).  Both share
+# directories link julia/Compiler to the same $(JULIAHOME)/Compiler.
+RELDATADIR := $(call rel_path,$(JULIAHOME)/base,$(JULIAHOME)/usr/share)/ # <-- make sure this always has a trailing slash
 
 # Recipe-time check that the in-tree host julia exists.  Run as the
 # first step of every stage that invokes $(HOST_JULIA).

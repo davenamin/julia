@@ -127,6 +127,14 @@ with `Base.IOS == true`:
 4. `sys.dylib` — linked with the iOS SDK; `contrib/ios/Makefile` ships it as
    `JuliaSysimage.framework`.
 
+The first two include the Compiler through the host's `usr/share`, not the
+iOS build tree's.  Base records the Compiler's sources relative to
+`Sys.BINDIR/../share`, which is the host's while baking, so the build
+tree's path came out as `../../<builddir>/usr/share/julia/Compiler/...`,
+naming no file in an install.  With the right paths, the `Compiler`
+package can stand in for the sysimage's copy as it does in an install.
+Both share directories link to the same `Compiler/`.
+
 Options:
 
 - `IOS_SYSIMAGE_EXTRA_JL`, `IOS_SYSIMAGE_EXTRA_PROJECT` — bake an app's own
