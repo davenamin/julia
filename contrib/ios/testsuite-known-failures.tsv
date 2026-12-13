@@ -91,6 +91,13 @@ LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:342	interpreter	an @all
 LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:343	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:344	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:351	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:365	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:368	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:374	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:399	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:400	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:401	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:1256	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 Profile	stdlib/Profile/test/allocs.jl:182	interpreter	the allocation profiler sees the allocations interpreted code makes (107, bound 10)
 Profile	stdlib/Profile/test/runtests.jl:235	interpreter	the profiler records no interpreted frames (it unwinds with a NULL gcstack on every platform; stock --compile=min records none)
 Profile	stdlib/Profile/test/runtests.jl:260	interpreter	the profiler records no interpreted frames (it unwinds with a NULL gcstack on every platform; stock --compile=min records none)
@@ -177,6 +184,15 @@ llvmcall	test/llvmcall.jl:93 (outside @test)	codegen	llvmcall, which needs the c
 llvmcall2	test/llvmcall2.jl:9 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 loading	test/loading.jl:1614	pkgimages	CacheFlags: --pkgimages=yes becomes existing without codegen, so use_pkgimages is never 1
 loading	test/loading.jl:1635	pkgimages	CacheFlags: --pkgimages=yes becomes existing without codegen, so use_pkgimages is never 1
+loading	test/loading.jl:1860	pkgimages	--pkgimages=yes becomes existing without codegen, so no object cache file is generated or loaded
+loading	test/loading.jl:1869	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock --compile=min agrees)
+loading	test/loading.jl:1877	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock --compile=min agrees)
+loading	test/loading.jl:1947	pkgimages	--pkgimages=yes becomes existing without codegen, so no object cache file is generated or loaded
+loading	test/loading.jl:1948	pkgimages	--pkgimages=yes becomes existing without codegen, so no object cache file is generated or loaded
+loading	test/loading.jl:1953	pkgimages	--pkgimages=yes becomes existing without codegen, so no object cache file is generated or loaded
+loading	test/loading.jl:1960	pkgimages	--pkgimages=yes becomes existing without codegen, so no object cache file is generated or loaded
+loading	test/loading.jl:1961	pkgimages	--pkgimages=yes becomes existing without codegen, so no object cache file is generated or loaded
+loading	test/loading.jl:1962	pkgimages	--pkgimages=yes becomes existing without codegen, so no object cache file is generated or loaded
 math	test/math.jl:114	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 math	test/math.jl:1869	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 misc	test/misc.jl:503	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
