@@ -422,6 +422,10 @@ static const char *runtime_selftest_src =
     "         get(ENV, \"JULIA_PKG_PRECOMPILE_AUTO\", \"\") == \"0\" &&\n"
     "         Base.JLOptions().use_compiled_modules == 2 &&\n"
     "         isdir(Sys.STDLIB) && length(Base.DEPOT_PATH) >= 2 &&\n"
+    /* After the writable depot, the depots an empty JULIA_DEPOT_PATH entry
+       stands for, as in a stock julia: a child started with "$tmp:" (as
+       Distributed's tests start one) sees the same bundled depots. */
+    "         Base.DEPOT_PATH[2:end] == Base.append_bundled_depot_path!(String[]) &&\n"
     "         NetworkOptions.ca_roots() === nothing\n"
     "    f += ok ? 0 : 1\n"
     "    println(stderr, \"  init env/depot/stdlib/TLS  -> \", ok ? \"ok\" : \"WRONG\")\n"

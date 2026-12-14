@@ -272,7 +272,8 @@ directory is separate from `deps/patches/` because the two namespaces overlap
 - `base/initdefs.jl` — on iOS the bundled depot is the resources directory,
   the parent of `Sys.BINDIR`, which is where `julia_ios_init` puts the depot
   and where its artifacts and caches are.  Stock Julia's is `share/julia`,
-  which on iOS holds only sources.  The bundled depot is what an empty entry
+  which on iOS holds only sources, after a site depot, `local/share/julia`,
+  which an app's signed bundle doesn't have.  The bundled depot is what an empty entry
   in `JULIA_DEPOT_PATH` stands for (`"$tmp:"` is `tmp` and then the bundled
   depot) and where `Base.require_stdlib`, which REPL uses to load Pkg's REPL
   mode, looks for stdlib caches.
