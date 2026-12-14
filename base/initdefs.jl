@@ -95,11 +95,16 @@ See also [`JULIA_DEPOT_PATH`](@ref JULIA_DEPOT_PATH), and
 const DEPOT_PATH = String[]
 
 function append_bundled_depot_path!(DEPOT_PATH)
-    path = abspath(Sys.BINDIR, "..", "local", "share", "julia")
-    path in DEPOT_PATH || push!(DEPOT_PATH, path)
-    # An iOS app's resources are its bundled depot: julia_ios_init points
-    # BINDIR at <resources>/bin and keeps artifacts and caches in <resources>,
-    # with share/julia below it.
+    # An iOS app's resources are its bundled depot, and its only one:
+    # julia_ios_init points BINDIR at <resources>/bin and keeps artifacts and
+    # caches in <resources>, with share/julia below it, and sets
+    # JULIA_DEPOT_PATH to a writable depot and then <resources>.  There is no
+    # site depot (local/share/julia) beside it: the resources are a signed
+    # bundle that nothing installs into.
+    if !IOS
+        path = abspath(Sys.BINDIR, "..", "local", "share", "julia")
+        path in DEPOT_PATH || push!(DEPOT_PATH, path)
+    end
     path = IOS ? dirname(abspath(Sys.BINDIR, "..")) : abspath(Sys.BINDIR, DATAROOTDIR, "julia")
     path in DEPOT_PATH || push!(DEPOT_PATH, path)
     return DEPOT_PATH
