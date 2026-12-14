@@ -175,8 +175,9 @@ def child_env(tmpdir=None):
     return env
 
 
-def kill_in_simulator(harness, marker):
-    """Kill the test process itself, not just the `simctl spawn` client.
+def simulator_pids(marker):
+    """The simulator processes of one test: the test process itself and any
+    julia it started, not the `simctl spawn` client.
 
     Simulator processes are ordinary host processes, so they show up in `ps`.
     The depot path is unique to one test process, so it singles that process
@@ -196,13 +197,36 @@ def kill_in_simulator(harness, marker):
             out = p.stdout
             break
     me = os.getpid()
+    pids = []
     for line in out.splitlines():
         pid, _, cmd = line.strip().partition(" ")
-        if marker in cmd and "simctl" not in cmd and pid != str(me):
-            try:
-                os.kill(int(pid), signal.SIGKILL)
-            except (OSError, ValueError):
-                pass
+        if marker in cmd and "simctl" not in cmd and pid != str(me) and pid.isdigit():
+            pids.append(int(pid))
+    return pids
+
+
+def signal_all(pids, sig):
+    for pid in pids:
+        try:
+            os.kill(pid, sig)
+        except OSError:
+            pass
+
+
+def kill_in_simulator(proc, marker, grace=30):
+    """Stop a test that ran out of time, saying where it was.
+
+    SIGQUIT first: julia answers it by printing the backtrace of the thread
+    it stopped, which the test's log then holds, and exiting.  Whatever has
+    not exited when the `simctl spawn` client does, or after `grace` seconds,
+    is killed.
+    """
+    signal_all(simulator_pids(marker), signal.SIGQUIT)
+    try:
+        proc.wait(timeout=grace)
+    except subprocess.TimeoutExpired:
+        pass
+    signal_all(simulator_pids(marker), signal.SIGKILL)
 
 
 # ---------------------------------------------------------------------------
@@ -454,14 +478,51 @@ def judge(r, known):
     return new, cleared
 
 
-def excerpt(text, limit=400, tail=12, width=3000):
+FAILURE_HEAD_RE = re.compile(r"(Test Failed|Error During Test) at \S+")
+SIGNAL_RE = re.compile(r"^signal \(\d+\): ")
+
+
+def failure_heads(lines, each=8, most=40, width=300):
+    """The first lines of each different failure, for an excerpt that has to
+    be cut: what failed and how, for those past the cut too.  Failures whose
+    first lines are the same (a loop's) are shown once; one site can fail in
+    different ways (three errors outside @test at precompile_utils.jl:6), so
+    the site alone does not make two the same."""
+    blocks, seen = [], set()
+    for i, line in enumerate(lines):
+        if not FAILURE_HEAD_RE.search(line):
+            continue
+        block = [line]
+        for b in lines[i + 1:i + each]:
+            if not b.strip() or FAILURE_HEAD_RE.search(b):
+                break
+            block.append(b)
+        key = "\n".join(block[:3])
+        if key not in seen:
+            seen.add(key)
+            blocks.append([clip(b, width) for b in block])
+    if not blocks:
+        return []
+    out = ["The first lines of each failure (%d different):" % len(blocks)]
+    for block in blocks[:most]:
+        out += block
+    if len(blocks) > most:
+        out.append("  [... %d more ...]" % (len(blocks) - most))
+    return out + [""]
+
+
+def excerpt(text, limit=400, tail=12, width=3000, budget=60000):
     """The failing log from its first error on, without the Test Summary
     table's per-testset rows, which are most of its length and say nothing
     the result counts do not.  Long, because the job log is the one copy that
     can be read without downloading the shard's artifact.  Lines are cut to
     `width` characters: an `Evaluated:` line can hold a whole printed value
     (Profile's prints a profile of 25,000), and a few such lines would
-    otherwise fill the excerpt's 60,000 before the failures after them."""
+    otherwise fill the excerpt's `budget` before the failures after them.
+
+    One that has to be cut keeps, besides its head, where each failure was
+    and how each began, and its end: from the backtrace julia printed when it
+    was stopped, if it was, so a test that ran out of time says where."""
     lines = [clip(l, width) for l in text.splitlines()]
     start = next((i for i, l in enumerate(lines) if EXCERPT_START_RE.search(l)),
                  max(0, len(lines) - limit))
@@ -475,13 +536,25 @@ def excerpt(text, limit=400, tail=12, width=3000):
             continue
         in_summary = False
         kept.append(line)
-    if len(kept) > limit:
-        kept = (failure_sites(kept)
-                + kept[:limit - tail]
-                + ["  [... %d more lines; full log in the shard's artifact ...]"
-                   % (len(kept) - limit)]
-                + kept[-tail:])
-    return "\n".join(kept)
+    if len(kept) <= limit:
+        return "\n".join(kept)[:budget]
+    sig = next((i for i in range(len(kept) - 1, -1, -1) if SIGNAL_RE.match(kept[i])), None)
+    if sig is not None and len(kept) - sig <= 150:
+        tail = max(tail, len(kept) - sig)
+    front = failure_sites(kept) + failure_heads(kept)
+    end = kept[-tail:]
+    # The head of the log gets what the rest leaves of the budget.
+    room = budget - sum(len(l) + 1 for l in front + end) - 200
+    head = []
+    for line in kept[:max(0, len(kept) - tail)]:
+        if len(head) >= limit or room < len(line) + 1:
+            break
+        head.append(line)
+        room -= len(line) + 1
+    cut = len(kept) - tail - len(head)
+    return "\n".join(front + head
+                     + ["  [... %d more lines; full log in the shard's artifact ...]" % cut]
+                     + end)[:budget]
 
 
 def classify(test, text, rc, timed_out, timeout):
@@ -543,7 +616,7 @@ def run_one(a, test, timeout, logdir):
             rc = proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             timed_out = True
-            kill_in_simulator(a.harness, depot)
+            kill_in_simulator(proc, depot)
             proc.terminate()
             try:
                 rc = proc.wait(timeout=60)
@@ -560,7 +633,7 @@ def run_one(a, test, timeout, logdir):
              rc=rc, shard=a.shard, log=os.path.basename(log_path),
              sites=sites_of(text, status), **counts)
     if status != "pass":
-        r["excerpt"] = excerpt(text)[:60000]
+        r["excerpt"] = excerpt(text)
     return r
 
 
