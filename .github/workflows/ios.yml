@@ -1084,6 +1084,58 @@ jobs:
               --compile=min --startup-file=no "$RUNNER_TEMP/precompile-stdlibs.jl"
           du -sh ios-out/julia-runtime-resources/compiled/*/* | sort -h | tail -15
 
+      # What Profile's "SIGINFO/SIGUSR1 profile triggering" test does: a julia
+      # sent SIGINFO prints its threads' backtraces, profiles itself for a
+      # second, says "Profile collected" and prints a report.  In the shards
+      # the simulator's printed the backtraces and then nothing, not even
+      # what the test's later SIGQUIT makes it print.  Done here the same way,
+      # with the stdlib caches above; if no report comes, every thread's stack
+      # is taken from outside, by the host's `sample`.  Not a gate.
+      - name: Check that a julia sent SIGINFO prints a profile
+        continue-on-error: true
+        timeout-minutes: 6
+        env:
+          SIMCTL_CHILD_JULIA_BINDIR: ${{ github.workspace }}/ios-out/julia-runtime-resources/bin
+          SIMCTL_CHILD_JULIA_DEPOT_PATH: ${{ github.workspace }}/ios-out/julia-runtime-resources
+        run: |
+          err="$RUNNER_TEMP/siginfo-child.txt"
+          marker="siginfo-check-$GITHUB_RUN_ID"
+          xcrun simctl spawn "$SIM_UDID" "$PWD/ios-out/julia-runtime-resources/bin/julia" \
+              -J "$PWD/build-ios-sim/install/Frameworks/JuliaSysimage.framework/JuliaSysimage" \
+              --compile=min --startup-file=no \
+              -e 'print(stderr, "started\n"); sleep(300)' "$marker" >/dev/null 2>"$err" &
+          client=$!
+          for _ in $(seq 120); do grep -q started "$err" && break; sleep 1; done
+          # The julia, not the simctl client, which has the same arguments.
+          pid=$(pgrep -f "$marker" | while read -r p; do
+                  ps -o comm= -p "$p" | grep -qE '(^|/)julia$' && echo "$p"; done | head -1 || true)
+          echo "julia pid: ${pid:-not found}"
+          if [ -n "$pid" ]; then
+            kill -INFO "$pid" || true
+            waited=0
+            while [ $waited -lt 90 ] && ! grep -qF 'Overhead ╎' "$err"; do sleep 1; waited=$((waited + 1)); done
+            if grep -qF 'Overhead ╎' "$err"; then
+              echo "the profile report printed, within $waited s of SIGINFO"
+            else
+              grep -qF 'Profile collected' "$err" && c="" || c=", nor said \"Profile collected\""
+              echo "::warning title=SIGINFO profile::no profile report $waited s after SIGINFO$c; its threads' stacks follow"
+              sudo sample "$pid" 2 -mayDie -file "$RUNNER_TEMP/siginfo-sample.txt" >/dev/null 2>&1 || true
+              if grep -q 'Call graph' "$RUNNER_TEMP/siginfo-sample.txt" 2>/dev/null; then
+                sed -n '/^Call graph:/,/^Total number in stack/p' "$RUNNER_TEMP/siginfo-sample.txt" | head -300 || true
+              else
+                sudo lldb --batch -p "$pid" -o "thread backtrace all" 2>&1 | head -300 || true
+              fi
+              kill -QUIT "$pid" 2>/dev/null || true
+              sleep 10
+            fi
+            kill -KILL "$pid" 2>/dev/null || true
+          else
+            kill "$client" 2>/dev/null || true
+          fi
+          wait || true
+          echo "---- what the julia wrote to stderr"
+          head -c 30000 "$err"
+
       # The selection is choosetests' default -- what `make test` runs, which
       # leaves out Pkg and LibGit2/online -- computed inside the simulator by
       # the driver that will run it, since choosetests consults the network
