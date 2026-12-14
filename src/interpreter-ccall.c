@@ -511,8 +511,11 @@ static int abi_is_hfa_hva(jl_datatype_t *dt, uint32_t *out_elem_sz, uint8_t *out
     return 1;
 }
 
-// Validate that a concrete composite has no atomic fields, no inline Union
-// fields, and (for return values) no GC pointer fields.
+// Validate that a concrete composite has no atomic fields and (for return
+// values) no GC pointer fields.  An inline Union field is plain bytes, its
+// storage and selector, as in codegen's struct type, so such a struct travels
+// as an ordinary composite: neither the HFA/HVA nor the short-vector match
+// takes a Union field.
 static void abi_validate_aggregate(jl_datatype_t *dt, int is_return,
                                    const char *ctx_name, int depth)
 {
@@ -521,7 +524,7 @@ static void abi_validate_aggregate(jl_datatype_t *dt, int is_return,
     if (dt->name->atomicfields != NULL)
         ccall_unsupported("a struct with atomic fields");
     if (is_return && dt->layout->npointers != 0)
-        jl_errorf("%s: return type struct fields cannot contain a reference", ctx_name);
+        jl_errorf("%s return type struct fields cannot contain a reference", ctx_name);
     size_t nf = jl_datatype_nfields(dt);
     for (size_t i = 0; i < nf; i++) {
         if (jl_field_size(dt, (int)i) == 0)
@@ -529,8 +532,6 @@ static void abi_validate_aggregate(jl_datatype_t *dt, int is_return,
         if (jl_field_isptr(dt, (int)i))
             continue;
         jl_value_t *ft = jl_field_type(dt, i);
-        if (jl_is_uniontype(ft))
-            ccall_unsupported("a struct with an inline Union field");
         if (jl_is_datatype(ft) && !jl_is_primitivetype(ft) && !ccall_boxed(ft))
             abi_validate_aggregate((jl_datatype_t*)ft, is_return, ctx_name, depth + 1);
     }
@@ -549,14 +550,14 @@ static jl_arm64_type_t abi_classify_type(jl_value_t *ty, int is_return, const ch
     }
     if (jl_is_cpointer_type(ty)) {
         if (is_return && !jl_is_concrete_type(ty))
-            jl_errorf("%s: return type Ptr should have an element type (not Ptr{<:T})", ctx_name);
+            jl_errorf("%s return type Ptr should have an element type (not Ptr{<:T})", ctx_name);
         r.kind = ABI_INT_U;
         r.size = sizeof(void*);
         r.align = sizeof(void*);
         return r;
     }
     if (is_return && !jl_is_concrete_type(ty) && jl_is_cpointer_type(jl_unwrap_unionall(ty)))
-        jl_errorf("%s: return type Ptr should have an element type (not Ptr{<:T})", ctx_name);
+        jl_errorf("%s return type Ptr should have an element type (not Ptr{<:T})", ctx_name);
 
     if (ccall_boxed(ty)) {
         r.kind = ABI_BOXED;
@@ -657,9 +658,9 @@ static jl_value_t *ccall_deref_return(jl_value_t *rt)
         return rt;
     jl_value_t *param = jl_tparam0(rt);
     if (param == (jl_value_t*)jl_any_type)
-        jl_error("ccall: return type Ref{Any} is invalid. Use Any or Ptr{Any} instead.");
+        jl_error("ccall return type Ref{Any} is invalid. Use Any or Ptr{Any} instead.");
     if (jl_is_typevar(param))
-        jl_error("ccall: return type Ref should have an element type, not Ref{<:T}");
+        jl_error("ccall return type Ref should have an element type, not Ref{<:T}.");
     return (jl_value_t*)jl_any_type;
 }
 
@@ -1427,11 +1428,12 @@ static void abi_prepare_call_args(jl_svec_t *at, jl_value_t **argv, size_t nargs
     for (size_t i = 0; i < nargs; i++) {
         jl_value_t *ty = jl_svecref(at, i);
         jl_value_t *v = argv[i];
-        if (ty == (jl_value_t*)jl_nothing_type)
-            ccall_unsupported("a void argument");
+        // codegen's messages, from function_sig_t and verify_ref_type
+        if (ty == (jl_value_t*)jl_nothing_type || ty == (jl_value_t*)jl_bottom_type)
+            jl_errorf("ccall argument %zu type doesn't correspond to a C type", i + 1);
         if (jl_is_abstract_ref_type(ty)) {
             if (jl_is_typevar(jl_tparam0(ty)))
-                jl_error("ccall: argument type Ref should have an element type, not Ref{<:T}");
+                jl_errorf("ccall argument %zu type Ref should have an element type, not Ref{<:T}.", i + 1);
             if (!jl_is_cpointer(v))
                 jl_error("ccall: argument to Ref{T} is not a pointer");
             ty = (jl_value_t*)jl_voidpointer_type;
@@ -2499,9 +2501,9 @@ jl_value_t *jl_interpret_cfunction(jl_value_t *output_type, jl_value_t *fobj,
     if (jl_is_abstract_ref_type(rt)) {
         declrt = jl_tparam0(rt);
         if (declrt == (jl_value_t*)jl_any_type)
-            jl_error("cfunction: return type Ref{Any} is invalid. Use Any or Ptr{Any} instead.");
+            jl_error("cfunction return type Ref{Any} is invalid. Use Any or Ptr{Any} instead.");
         if (jl_is_typevar(declrt))
-            jl_error("cfunction: return type Ref should have an element type, not Ref{<:T}");
+            jl_error("cfunction return type Ref should have an element type, not Ref{<:T}.");
         c_rt = (jl_value_t*)jl_any_type;
         ret_is_ref = 1;
     }
@@ -2511,11 +2513,11 @@ jl_value_t *jl_interpret_cfunction(jl_value_t *output_type, jl_value_t *fobj,
         jl_value_t *ty = jl_svecref(at, i);
         if (jl_is_vararg(ty))
             jl_error("cfunction: Vararg not allowed for argument list");
-        if (ty == (jl_value_t*)jl_nothing_type)
-            jl_error("cfunction: void argument is not supported");
+        if (ty == (jl_value_t*)jl_nothing_type || ty == (jl_value_t*)jl_bottom_type)
+            jl_errorf("cfunction argument %zu type doesn't correspond to a C type", i + 1);
         if (jl_is_abstract_ref_type(ty)) {
             if (jl_is_typevar(jl_tparam0(ty)))
-                jl_error("cfunction: argument type Ref should have an element type, not Ref{<:T}");
+                jl_errorf("cfunction argument %zu type Ref should have an element type, not Ref{<:T}.", i + 1);
         }
         else {
             (void)abi_classify_type(ty, 0, "cfunction");
