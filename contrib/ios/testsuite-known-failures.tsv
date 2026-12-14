@@ -102,9 +102,11 @@ LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:401	interpreter	an @all
 LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:1256	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 Profile	stdlib/Profile/test/allocs.jl:182	interpreter	the allocation profiler sees the allocations interpreted code makes (107, bound 10)
 Profile	stdlib/Profile/test/runtests.jl:235	interpreter	the profiler records no interpreted frames (it unwinds with a NULL gcstack on every platform; stock --compile=min records none)
+Profile	stdlib/Profile/test/runtests.jl:258	interpreter	expects compiler frames in the profile: compiled, the generated function's one-second generator runs under inference; interpreted, it runs outside it, so a sample lands in the compiler only by chance (stock --compile=min misses it in some runs)
 Profile	stdlib/Profile/test/runtests.jl:260	interpreter	the profiler records no interpreted frames (it unwinds with a NULL gcstack on every platform; stock --compile=min records none)
 Profile	stdlib/Profile/test/runtests.jl:262	codegen	@juliasrc: C frames are named from debug info, which the code generator's library reads
 Profile	stdlib/Profile/test/runtests.jl:263	ios	@julialib: no library is under lib/julia; they ship as frameworks
+Profile	timeout	slow	near the 150-minute limit interpreted (7,305 s in run 49089326013) and past it on a slower runner
 REPL	stdlib/REPL/test/precompilation.jl:43	pkgimages	REPL has no native code, so starting it interprets and traces thousands of methods
 REPL	stdlib/REPL/test/replcompletions.jl:634	interpreter	an argument inferred wider in the test file's context (stock --compile=min agrees)
 REPL	stdlib/REPL/test/repl.jl:247	interpreter	shell-mode error backtrace from REPL run without native code (stock --compile=min with --pkgimages=no agrees)
@@ -256,6 +258,15 @@ precompile	test/precompile.jl:2530	pkgimages	no object cache (.dylib) is made wi
 precompile	test/precompile.jl:2618	pkgimages	a cache with no object file records opt_level 0 (base/loading.jl)
 precompile	test/precompile.jl:2669	pkgimages	no native code is loaded with a cache, so a precompiled Core method has no invoke pointer
 precompile	test/precompile.jl:2960	codegen	a package that uses llvmcall
+precompile	test/precompile.jl:3075	interpreter	calling a macro interpreted caches a specialization of it, and the file has expanded big"..." by then (stock --compile=min agrees)
+precompile	test/precompile.jl:3081	interpreter	--trace-compile prints the precompile statement for the call it interprets; compiled, there is none to print (stock --compile=min agrees)
+precompile	test/precompile.jl:4334	codegen	--output-o writes native code, which needs the code generator
+precompile	test/precompile.jl:4335	codegen	--output-o writes native code, which needs the code generator
+precompile	test/precompile.jl:4336	codegen	--output-o writes native code, which needs the code generator
+precompile	test/precompile.jl:4339	codegen	--output-o writes native code, which needs the code generator
+precompile	test/precompile.jl:4347	codegen	--output-o writes native code, which needs the code generator
+precompile	test/precompile.jl:4355	codegen	--output-o writes native code, which needs the code generator
+precompile	test/precompile.jl:4365	codegen	--output-o writes native code, which needs the code generator
 precompile	test/precompile_utils.jl:6 (outside @test, from test/precompile.jl:1140)	interpreter	asserts two specializations of a method, one made by inferring a caller; interpreted, only the one called is made, and the typeassert stops the testset (stock --compile=min agrees)
 precompile	test/precompile_utils.jl:6 (outside @test, from test/precompile.jl:1692)	interpreter	asserts the one specialization of a method that compiled callers make; interpreted, there are several, and the typeassert stops the testset (stock --compile=min agrees)
 ranges	test/ranges.jl:2112	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
