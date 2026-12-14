@@ -835,17 +835,23 @@ static const char *ccall_selftest_src =
     "    println(stderr, \"  reject ptr struct  -> \", ok ? \"ok\" : msg)\n"
     "  end\n"
 
+    // A struct with an inline Union field is plain bytes, its storage and
+    // selector, and travels by value as codegen passes it (ccall.jl #46786):
+    // both members must come back with their selector.
     "  n += 1\n"
     "  try\n"
     "    m = Module()\n"
-    "    fn = Core.eval(m, :(begin; struct _UnionBox; x::Union{Int32, Float32}; end;\n"
-    "                        f() = ccall(:abs, Cint, (_UnionBox,), _UnionBox(Int32(1))); end))\n"
-    "    Base.invokelatest(fn)\n"
-    "    f += 1; println(stderr, \"  reject inline Union-> did not throw  WRONG\")\n"
+    "    fn = Core.eval(m, :(begin; struct _UnionBox; x::Union{Int16, NTuple{3, UInt8}}; end;\n"
+    "                        f() = begin\n"
+    "                          p = @cfunction(identity, _UnionBox, (_UnionBox,))\n"
+    "                          a = _UnionBox((0x01, 0x02, 0x03)); b = _UnionBox(Int16(-7))\n"
+    "                          (ccall(p, _UnionBox, (_UnionBox,), a) === a &&\n"
+    "                           ccall(p, _UnionBox, (_UnionBox,), b) === b)\n"
+    "                        end; end))\n"
+    "    ok = Base.invokelatest(fn); f += ok ? 0 : 1\n"
+    "    println(stderr, \"  inline Union byval-> \", ok ? \"ok\" : \"WRONG\")\n"
     "  catch e\n"
-    "    msg = sprint(showerror, e)\n"
-    "    ok = occursin(\"inline Union\", msg); f += ok ? 0 : 1\n"
-    "    println(stderr, \"  reject inline Union-> \", ok ? \"ok\" : msg)\n"
+    "    f += 1; println(stderr, \"  inline Union byval-> \", sprint(showerror, e))\n"
     "  end\n"
 
     "  n += 1\n"
