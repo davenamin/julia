@@ -963,6 +963,11 @@ jobs:
                   println("FAILED: ", cmd, "\n  ", sprint(showerror, err))
               end
           end
+          # Stock julia's code generator rejects a CPU name LLVM does not know
+          # (exit 1, cmdlineargs' errors_not_signals); without it the runtime
+          # takes any name.  How this julia ends says which, or that it crashed.
+          p = run(ignorestatus(`$(Base.julia_cmd()) --startup-file=no -C invalidtarget -e 'println("started")'`))
+          println("-C invalidtarget: ", p.termsignal != 0 ? "signal $(p.termsignal)" : "exit $(p.exitcode)")
           exit(ok ? 0 : 1)
           EOF
           xcrun simctl spawn "$SIM_UDID" "$PWD/ios-out/julia-runtime-resources/bin/julia" \
