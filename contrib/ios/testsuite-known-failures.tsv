@@ -160,6 +160,13 @@ broadcast	test/broadcast.jl:1045	interpreter	an @allocated/@allocations bound me
 broadcast	test/broadcast.jl:1074	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 broadcast	test/broadcast.jl:1086	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 broadcast	test/broadcast.jl:1208	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+ccall	test/ccall.jl:1703 (outside @test)	codegen	code_llvm/code_native, which need the code generator; stops the rest of the file
+cmdlineargs	test/cmdlineargs.jl:256	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
+cmdlineargs	test/cmdlineargs.jl:257	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
+cmdlineargs	test/cmdlineargs.jl:258	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
+cmdlineargs	test/cmdlineargs.jl:263	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
+cmdlineargs	test/cmdlineargs.jl:264	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
+cmdlineargs	test/cmdlineargs.jl:265	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
 cmdlineargs	test/cmdlineargs.jl:277 (outside @test, from test/cmdlineargs.jl:706)	interpreter	--track-allocation is counted by compiled code; interpreted code writes no .mem file, which the test reads outside @test, ending the file there (stock julia with --compile=min children does the same)
 cmdlineargs	test/cmdlineargs.jl:397	codegen	an invalid --cpu-target name is rejected by LLVM as the code generator sets up its target machine; without the code generator the runtime takes any name, so julia starts
 cmdlineargs	test/cmdlineargs.jl:398	codegen	an invalid --cpu-target name is rejected by LLVM as the code generator sets up its target machine; without the code generator the runtime takes any name, so julia starts
@@ -267,6 +274,7 @@ precompile	test/precompile.jl:4339	codegen	--output-o writes native code, which 
 precompile	test/precompile.jl:4347	codegen	--output-o writes native code, which needs the code generator
 precompile	test/precompile.jl:4355	codegen	--output-o writes native code, which needs the code generator
 precompile	test/precompile.jl:4365	codegen	--output-o writes native code, which needs the code generator
+precompile	test/precompile_utils.jl:6 (outside @test)	codegen	loading a package whose top level runs llvmcall: precompiling it ends with "`llvmcall` requires the compiler" (llvmcall validation, after its test/precompile.jl:2960)
 precompile	test/precompile_utils.jl:6 (outside @test, from test/precompile.jl:1140)	interpreter	asserts two specializations of a method, one made by inferring a caller; interpreted, only the one called is made, and the typeassert stops the testset (stock --compile=min agrees)
 precompile	test/precompile_utils.jl:6 (outside @test, from test/precompile.jl:1692)	interpreter	asserts the one specialization of a method that compiled callers make; interpreted, there are several, and the typeassert stops the testset (stock --compile=min agrees)
 ranges	test/ranges.jl:2112	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
