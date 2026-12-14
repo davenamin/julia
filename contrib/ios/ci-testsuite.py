@@ -479,7 +479,10 @@ def judge(r, known):
 
 
 FAILURE_HEAD_RE = re.compile(r"(Test Failed|Error During Test) at \S+")
-SIGNAL_RE = re.compile(r"^signal \(\d+\): ")
+# How julia begins the backtrace it prints for a fatal signal (signal (11):
+# Segmentation fault) and for SIGQUIT, which also names its pid ([4620] signal
+# 3: Quit).
+SIGNAL_RE = re.compile(r"^(\[\d+\] signal \d+|signal \(\d+\)): ")
 
 
 def failure_heads(lines, each=8, most=40, width=300):
