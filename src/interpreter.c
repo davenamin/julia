@@ -448,7 +448,9 @@ static jl_value_t *eval_value(jl_value_t *e, interpreter_state *s)
             // Anything else has to evaluate to a pointer.
             argv[0] = eval_value(callee, s);
             if (!jl_is_cpointer(argv[0]))
-                jl_error("ccall: first argument not a pointer or valid constant expression");
+                // a TypeError, as codegen's emit_cpointercheck throws
+                jl_type_error("ccall: first argument not a pointer or valid constant expression",
+                              (jl_value_t*)jl_pointer_type, argv[0]);
         }
         for (size_t i = 0; i < nccallargs; i++)
             callargs[i] = eval_value(args[5 + i], s);
