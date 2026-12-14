@@ -158,6 +158,20 @@ broadcast	test/broadcast.jl:1045	interpreter	an @allocated/@allocations bound me
 broadcast	test/broadcast.jl:1074	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 broadcast	test/broadcast.jl:1086	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 broadcast	test/broadcast.jl:1208	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+cmdlineargs	test/cmdlineargs.jl:277 (outside @test, from test/cmdlineargs.jl:706)	interpreter	--track-allocation is counted by compiled code; interpreted code writes no .mem file, which the test reads outside @test, ending the file there (stock julia with --compile=min children does the same)
+cmdlineargs	test/cmdlineargs.jl:397	codegen	an invalid --cpu-target name is rejected by LLVM as the code generator sets up its target machine; without the code generator the runtime takes any name, so julia starts
+cmdlineargs	test/cmdlineargs.jl:398	codegen	an invalid --cpu-target name is rejected by LLVM as the code generator sets up its target machine; without the code generator the runtime takes any name, so julia starts
+cmdlineargs	test/cmdlineargs.jl:440	codegen	an invalid --cpu-target name is rejected by LLVM as the code generator sets up its target machine; without the code generator the runtime takes any name, so julia starts
+cmdlineargs	test/cmdlineargs.jl:555	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
+cmdlineargs	test/cmdlineargs.jl:561	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
+cmdlineargs	test/cmdlineargs.jl:567	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
+cmdlineargs	test/cmdlineargs.jl:576	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
+cmdlineargs	test/cmdlineargs.jl:585	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
+cmdlineargs	test/cmdlineargs.jl:597	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
+cmdlineargs	test/cmdlineargs.jl:608	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
+cmdlineargs	test/cmdlineargs.jl:619	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
+cmdlineargs	test/cmdlineargs.jl:640	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
+cmdlineargs	test/cmdlineargs.jl:663	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
 compileall	test/compileall.jl:57	codegen	--compile=all --output-o writes native code
 core	test/core.jl:252	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
 core	test/core.jl:259	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
@@ -275,6 +289,9 @@ stacktraces	test/stacktraces.jl:96	interpreter	expects inlined frames; nothing i
 stacktraces	test/stacktraces.jl:97	interpreter	expects inlined frames; nothing is inlined in interpreted code (stock --compile=min agrees)
 stacktraces	test/stacktraces.jl:98	interpreter	expects inlined frames; nothing is inlined in interpreted code (stock --compile=min agrees)
 stacktraces	test/stacktraces.jl:102	interpreter	expects inlined frames; nothing is inlined in interpreted code (stock --compile=min agrees)
+stacktraces	test/stacktraces.jl:282	interpreter	records a backtrace as a call enters inference; interpreted calls are not inferred, so none is recorded (stock --compile=min agrees)
+stacktraces	test/stacktraces.jl:286	interpreter	records a backtrace as a call enters inference; interpreted calls are not inferred, so none is recorded (stock --compile=min agrees)
+stacktraces	test/stacktraces.jl:293	interpreter	records a backtrace as a call enters inference; interpreted calls are not inferred, so none is recorded (stock --compile=min agrees)
 syntax	test/syntax.jl:1968	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 sysinfo	test/sysinfo.jl:10	not-shipped	libLLVM (Base.libllvm_path): iOS ships no build of it
 sysinfo	test/sysinfo.jl:11	not-shipped	libLLVM (Base.libllvm_path): iOS ships no build of it
