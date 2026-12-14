@@ -895,6 +895,14 @@ jobs:
           ln -sf ../../../../build-ios-sim/install/Frameworks/JuliaSysimage.framework/JuliaSysimage \
                 ios-out/julia-runtime-resources/lib/julia/sys.dylib
           test -f ios-out/julia-runtime-resources/lib/julia/sys.dylib
+          # ...and the bin an install keeps beside its lib.  A julia that is
+          # not told JULIA_BINDIR, as one a test starts with an environment of
+          # its own is not, takes its bindir to be ../bin from libjulia's
+          # directory (src/jlapi.c), and Sys.STDLIB and julia_cmd() from that.
+          # libjulia here is Julia.framework, so that is Frameworks/bin, which
+          # names the julia above, as usr/bin does in an install.
+          ln -sfn ../../../ios-out/julia-runtime-resources/bin "$fw/bin"
+          test -x "$fw/bin/julia"
 
       - name: Boot a simulator
         id: boot
@@ -954,7 +962,7 @@ jobs:
           # which Base carries the simulator's DYLD_* and SIMULATOR_* variables.
           for cmd in (`echo host tools start`, `/bin/echo host tools start by path`,
                       `$(Base.julia_cmd()) --startup-file=no -e 'println("a nested julia starts")'`,
-                      setenv(`$(Base.julia_cmd()) --startup-file=no -e 'println("a julia with an environment of its own starts")'`,
+                      setenv(`$(Base.julia_cmd()) --startup-file=no -e 'println("a julia with an environment of its own starts, with ", isdir(Sys.STDLIB) ? "" : "NO ", "Sys.STDLIB at ", Sys.STDLIB)'`,
                              "HOME" => homedir()))
               try
                   print(read(cmd, String))
@@ -1141,7 +1149,8 @@ jobs:
           res=ios-out/julia-runtime-resources
           rm -rf "$res/bin/julia" "$res/compiled" \
                  "$res/share/julia/base" "$res/share/julia/Compiler"
-          rm -f build-ios-sim/install/Frameworks/libjulia-internal.framework/libccall*.dylib
+          rm -f build-ios-sim/install/Frameworks/libjulia-internal.framework/libccall*.dylib \
+                build-ios-sim/install/Frameworks/bin
 
       - name: Run default-mode self-test (no libjulia-codegen / libLLVM)
         run: |
