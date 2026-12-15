@@ -7,7 +7,7 @@
 #
 # Usage: julia linux-test-shard.jl <test directory> <shards> <shard, 1-based>
 
-include(joinpath(ARGS[1], "choosetests.jl"))
+include(joinpath(abspath(ARGS[1]), "choosetests.jl"))
 const nshards, shard = parse(Int, ARGS[2]), parse(Int, ARGS[3])
 print(join(filter(t -> sum(Int, codeunits(t)) % nshards == shard - 1,
                   choosetests(["all"]).tests), " "))
