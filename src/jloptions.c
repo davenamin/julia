@@ -98,7 +98,6 @@ JL_DLLEXPORT void jl_init_options(void)
                         NULL, // cmds
                         NULL, // image_file (will be filled in below)
                         NULL, // cpu_target ("native", "core2", etc...)
-                        NULL, // target (LLVM target triple for --output-o cross-emit)
                         0,    // nthreadpools
                         0,    // nthreads
                         0,    // nmarkthreads
@@ -164,6 +163,7 @@ JL_DLLEXPORT void jl_init_options(void)
                         0, // gc_sweep_always_full
                         0, // compress_sysimage
                         0, // alert_on_critical_error
+                        NULL, // target (LLVM target triple for --output-o cross-emit)
     };
     jl_options_initialized = 1;
 }

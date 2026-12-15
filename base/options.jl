@@ -9,7 +9,6 @@ struct JLOptions
     commands::Ptr{Ptr{UInt8}} # (e)eval, (E)print, (L)load
     image_file::Ptr{UInt8}
     cpu_target::Ptr{UInt8}
-    target::Ptr{UInt8}
     nthreadpools::Int8
     nthreads::Int16
     nmarkthreads::Int16
@@ -71,6 +70,7 @@ struct JLOptions
     gc_sweep_always_full::Int8
     compress_sysimage::Int8
     alert_on_critical_error::Int8
+    target::Ptr{UInt8}
 end
 
 # This runs early in the sysimage != is not defined yet

@@ -13,7 +13,6 @@ typedef struct {
     const char **cmds;
     const char *image_file;
     const char *cpu_target;
-    const char *target;
     int8_t nthreadpools;
     int16_t nthreads;
     int16_t nmarkthreads;
@@ -75,6 +74,8 @@ typedef struct {
     int8_t gc_sweep_always_full;
     int8_t compress_sysimage;
     int8_t alert_on_critical_error;
+    // Last, so that the fields before it keep the offsets they have upstream.
+    const char *target;
 } jl_options_t;
 
 #endif
