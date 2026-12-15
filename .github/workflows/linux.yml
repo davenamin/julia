@@ -2,9 +2,15 @@ name: Linux test suite
 
 # This branch built as a desktop julia (no IOS=1, the default configuration)
 # and Julia's own test suite run on it, beside the official 1.13.5 Linux
-# binary running its own test suite on an identical runner, with the same
-# selection, worker count and seed.  A test that fails in both is the
-# runner's; one that fails only on the branch is the branch's.
+# binary running its own test suite on identical runners, with the same
+# selection, split, worker count and seed.  A test that fails on both sides
+# is the runner's; one that fails only on the branch is the branch's.
+#
+# Each side runs in shards of two workers.  The whole suite on one 16 GB
+# runner with four workers ran it out of memory -- GitHub shut the runner
+# down while `compileall` ran beside the LinearAlgebra tests -- and with
+# fewer workers it would not finish in a job's six hours.  A test's shard is
+# a function of its name alone, so both sides split the same names alike.
 #
 # Hours of runner time, so opt-in: `[run-linux]` in the pushed head commit's
 # message, or Run workflow from the Actions tab.
@@ -21,12 +27,20 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  SHARDS: 4
+  WORKERS: 2
+
 jobs:
   branch:
-    name: This branch, built for Linux
+    name: This branch, built for Linux (shard ${{ matrix.shard }})
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[run-linux]')
     runs-on: ubuntu-latest
     timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
 
@@ -52,20 +66,36 @@ jobs:
         run: ./julia --startup-file=no -e 'using InteractiveUtils; versioninfo(); println(Base.GIT_VERSION_INFO.commit)'
 
       - name: Test suite
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
-          export JULIA_CPU_THREADS="$(nproc)"
+          tests=$(./julia --startup-file=no .github/linux-test-shard.jl test "$SHARDS" "$SHARD")
+          echo "shard $SHARD of $SHARDS: $tests"
+          export JULIA_CPU_THREADS="$WORKERS"
           export JULIA_DEPOT_PATH="$RUNNER_TEMP/depot:"
           export JULIA_LOAD_PATH="@:@stdlib"
           export JULIA_TESTS=true
+          # word splitting of $tests is intended: one argument per test
+          # shellcheck disable=SC2086
           ./julia --check-bounds=yes --startup-file=no --depwarn=error test/runtests.jl \
-              all --buildroot="$PWD" --seed="0x$(printf '%x' "$GITHUB_RUN_ID")"
+              $tests --buildroot="$PWD" --seed="0x$(printf '%x' "$GITHUB_RUN_ID")"
 
   upstream:
-    name: Official 1.13.5 binary
+    name: Official 1.13.5 binary (shard ${{ matrix.shard }})
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[run-linux]')
     runs-on: ubuntu-latest
     timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
+      # Only for the shard script, which upstream does not have.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/linux-test-shard.jl
+          sparse-checkout-cone-mode: false
+
       - name: Download
         run: |
           cd "$RUNNER_TEMP"
@@ -82,11 +112,17 @@ jobs:
               -e 'using InteractiveUtils; versioninfo(); println(Base.GIT_VERSION_INFO.commit)'
 
       - name: Test suite
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           jl="$RUNNER_TEMP/julia-1.13.5"
-          export JULIA_CPU_THREADS="$(nproc)"
+          tests=$("$jl/bin/julia" --startup-file=no .github/linux-test-shard.jl "$jl/share/julia/test" "$SHARDS" "$SHARD")
+          echo "shard $SHARD of $SHARDS: $tests"
+          export JULIA_CPU_THREADS="$WORKERS"
           export JULIA_DEPOT_PATH="$RUNNER_TEMP/depot:"
           export JULIA_LOAD_PATH="@:@stdlib"
           export JULIA_TESTS=true
+          # word splitting of $tests is intended: one argument per test
+          # shellcheck disable=SC2086
           "$jl/bin/julia" --check-bounds=yes --startup-file=no --depwarn=error "$jl/share/julia/test/runtests.jl" \
-              all --seed="0x$(printf '%x' "$GITHUB_RUN_ID")"
+              $tests --seed="0x$(printf '%x' "$GITHUB_RUN_ID")"
