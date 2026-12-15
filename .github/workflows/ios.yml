@@ -1086,55 +1086,114 @@ jobs:
 
       # What Profile's "SIGINFO/SIGUSR1 profile triggering" test does: a julia
       # sent SIGINFO prints its threads' backtraces, profiles itself for a
-      # second, says "Profile collected" and prints a report.  In the shards
-      # the simulator's printed the backtraces and then nothing, not even
-      # what the test's later SIGQUIT makes it print.  Done here the same way,
-      # with the stdlib caches above; if no report comes, every thread's stack
-      # is taken from outside, by the host's `sample`.  Not a gate.
+      # second, says "Profile collected" and wakes Base's listener task, which
+      # prints the report.  In the simulator the report has not come: the
+      # profile was collected, and the listener, waiting on thread 2 for an
+      # AsyncCondition the profiler's thread signals, slept on until a SIGQUIT
+      # made the julia exit (run 49353944709).  So this checks, without
+      # SIGINFO, the wakeups that path depends on -- (A) an async sent by a
+      # thread julia did not start waking the event loop's thread; (B) a uv
+      # callback on that thread waking a task waiting on thread 2; (C) the
+      # same after a profile has sampled thread 2 asleep -- and then sends
+      # SIGINFO to a julia with the default threads and to one with a single
+      # thread.  If no report comes, every thread's stack is taken from
+      # outside, by the host's `sample`.  Not a gate.
       - name: Check that a julia sent SIGINFO prints a profile
         continue-on-error: true
-        timeout-minutes: 6
+        timeout-minutes: 15
         env:
           SIMCTL_CHILD_JULIA_BINDIR: ${{ github.workspace }}/ios-out/julia-runtime-resources/bin
           SIMCTL_CHILD_JULIA_DEPOT_PATH: ${{ github.workspace }}/ios-out/julia-runtime-resources
         run: |
-          err="$RUNNER_TEMP/siginfo-child.txt"
-          marker="siginfo-check-$GITHUB_RUN_ID"
-          xcrun simctl spawn "$SIM_UDID" "$PWD/ios-out/julia-runtime-resources/bin/julia" \
-              -J "$PWD/build-ios-sim/install/Frameworks/JuliaSysimage.framework/JuliaSysimage" \
-              --compile=min --startup-file=no \
-              -e 'print(stderr, "started\n"); sleep(300)' "$marker" >/dev/null 2>"$err" &
-          client=$!
-          for _ in $(seq 120); do grep -q started "$err" && break; sleep 1; done
-          # The julia, not the simctl client, which has the same arguments.
-          pid=$(pgrep -f "$marker" | while read -r p; do
-                  ps -o comm= -p "$p" | grep -qE '(^|/)julia$' && echo "$p"; done | head -1 || true)
-          echo "julia pid: ${pid:-not found}"
-          if [ -n "$pid" ]; then
-            kill -INFO "$pid" || true
-            waited=0
-            while [ $waited -lt 90 ] && ! grep -qF 'Overhead ╎' "$err"; do sleep 1; waited=$((waited + 1)); done
-            if grep -qF 'Overhead ╎' "$err"; then
-              echo "the profile report printed, within $waited s of SIGINFO"
-            else
-              grep -qF 'Profile collected' "$err" && c="" || c=", nor said \"Profile collected\""
-              echo "::warning title=SIGINFO profile::no profile report $waited s after SIGINFO$c; its threads' stacks follow"
-              sudo sample "$pid" 2 -mayDie -file "$RUNNER_TEMP/siginfo-sample.txt" >/dev/null 2>&1 || true
-              if grep -q 'Call graph' "$RUNNER_TEMP/siginfo-sample.txt" 2>/dev/null; then
-                sed -n '/^Call graph:/,/^Total number in stack/p' "$RUNNER_TEMP/siginfo-sample.txt" | head -300 || true
+          jl="$PWD/ios-out/julia-runtime-resources/bin/julia"
+          sysimg="$PWD/build-ios-sim/install/Frameworks/JuliaSysimage.framework/JuliaSysimage"
+          cat > "$RUNNER_TEMP/wakecheck.jl" <<'EOF'
+          say(s) = (println(stderr, s); flush(stderr))
+          say("threads: $(Threads.nthreads(:interactive)) interactive, $(Threads.nthreads(:default)) default")
+          # A: thread 1 waits in the event loop with nothing else pending; a
+          # pthread julia did not start (uv_async_send as its start routine)
+          # signals the AsyncCondition.  Thread 2 keeps time without the loop.
+          woke = Threads.Atomic{Bool}(false)
+          c = Base.AsyncCondition()
+          watcher = Threads.@spawn :default begin
+              Libc.systemsleep(1)
+              th = Ref{UInt}(0)
+              ccall(:pthread_create, Cint, (Ptr{UInt}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
+                    th, C_NULL, cglobal(:uv_async_send), c.handle)
+              for _ in 1:200
+                  woke[] && return
+                  Libc.systemsleep(0.1)
+              end
+              say("A: an async sent by a thread julia did not start did NOT wake thread 1 in 20 s")
+              ccall(:_exit, Cvoid, (Cint,), 2)
+          end
+          timedwait(() -> istaskstarted(watcher), 10.0) === :ok || (say("A: a task spawned on thread 2 did not start"); exit(3))
+          wait(c)
+          woke[] = true
+          say("A: an async sent by a thread julia did not start woke thread 1")
+          wait(watcher)
+          # B and C: thread 1's uv callback notifies a task waiting on thread 2.
+          function wakes(label, before)
+              c = Base.AsyncCondition()
+              t = Threads.@spawn :default (wait(c); Threads.threadid())
+              timedwait(() -> istaskstarted(t), 10.0)
+              sleep(1)
+              before()
+              ccall(:uv_async_send, Cint, (Ptr{Cvoid},), c.handle)
+              r = timedwait(() -> istaskdone(t), 20.0)
+              say(string(label, ": ", r === :ok ? "woke the task waiting on thread $(fetch(t))" :
+                                                  "did NOT wake the task waiting on thread 2 in 20 s"))
+          end
+          wakes("B: an async callback on thread 1", () -> nothing)
+          using Profile
+          wakes("C: the same, after a 1 s profile of thread 2 asleep", () -> (Profile.@profile sleep(1)))
+          EOF
+          echo "---- wakeups"
+          xcrun simctl spawn "$SIM_UDID" "$jl" -J "$sysimg" --compile=min --startup-file=no \
+              "$RUNNER_TEMP/wakecheck.jl" 2>&1 || echo "(exit $?)"
+
+          # SIGINFO, as the test sends it, to a julia started with these flags
+          siginfo() {
+            label=$1; shift
+            err="$RUNNER_TEMP/siginfo-child-$label.txt"
+            marker="siginfo-check-$label-$GITHUB_RUN_ID"
+            echo "---- SIGINFO, $label"
+            xcrun simctl spawn "$SIM_UDID" "$jl" -J "$sysimg" --compile=min --startup-file=no "$@" \
+                -e 'print(stderr, "started\n"); sleep(300)' "$marker" >/dev/null 2>"$err" &
+            client=$!
+            for _ in $(seq 120); do grep -q started "$err" && break; sleep 1; done
+            # The julia, not the simctl client, which has the same arguments.
+            pid=$(pgrep -f "$marker" | while read -r p; do
+                    ps -o comm= -p "$p" | grep -qE '(^|/)julia$' && echo "$p"; done | head -1 || true)
+            echo "julia pid: ${pid:-not found}"
+            if [ -n "$pid" ]; then
+              kill -INFO "$pid" || true
+              waited=0
+              while [ $waited -lt 90 ] && ! grep -qF 'Overhead ╎' "$err"; do sleep 1; waited=$((waited + 1)); done
+              if grep -qF 'Overhead ╎' "$err"; then
+                echo "the profile report printed, within $waited s of SIGINFO"
               else
-                sudo lldb --batch -p "$pid" -o "thread backtrace all" 2>&1 | head -300 || true
+                grep -qF 'Profile collected' "$err" && c="" || c=", nor said \"Profile collected\""
+                echo "::warning title=SIGINFO profile ($label)::no profile report $waited s after SIGINFO$c; its threads' stacks follow"
+                sudo sample "$pid" 2 -mayDie -file "$RUNNER_TEMP/siginfo-sample-$label.txt" >/dev/null 2>&1 || true
+                if grep -q 'Call graph' "$RUNNER_TEMP/siginfo-sample-$label.txt" 2>/dev/null; then
+                  sed -n '/^Call graph:/,/^Total number in stack/p' "$RUNNER_TEMP/siginfo-sample-$label.txt" | head -300 || true
+                else
+                  sudo lldb --batch -p "$pid" -o "thread backtrace all" 2>&1 | head -300 || true
+                fi
+                kill -QUIT "$pid" 2>/dev/null || true
+                sleep 10
               fi
-              kill -QUIT "$pid" 2>/dev/null || true
-              sleep 10
+              kill -KILL "$pid" 2>/dev/null || true
+            else
+              kill "$client" 2>/dev/null || true
             fi
-            kill -KILL "$pid" 2>/dev/null || true
-          else
-            kill "$client" 2>/dev/null || true
-          fi
-          wait || true
-          echo "---- what the julia wrote to stderr"
-          head -c 30000 "$err"
+            wait || true
+            echo "---- what the julia ($label) wrote to stderr"
+            head -c 30000 "$err"
+          }
+          siginfo default-threads
+          siginfo one-thread -t1,0
 
       # The selection is choosetests' default -- what `make test` runs, which
       # leaves out Pkg and LibGit2/online -- computed inside the simulator by
