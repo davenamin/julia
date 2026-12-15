@@ -1,16 +1,25 @@
 name: Linux test suite
 
 # This branch built as a desktop julia (no IOS=1, the default configuration)
-# and Julia's own test suite run on it, beside the official 1.13.5 Linux
-# binary running its own test suite on identical runners, with the same
-# selection, split, worker count and seed.  A test that fails on both sides
-# is the runner's; one that fails only on the branch is the branch's.
+# and Julia's own test suite run on it, beside the same suite run on
+#   * v1.13.5, the commit this branch is based on, built from source the
+#     same way on the same kind of runner, and
+#   * the official 1.13.5 Linux binary,
+# all with the same selection, split, worker count and seed.  A test that
+# fails on v1.13.5 too is the runner's or the source build's; one that fails
+# only on the branch is the branch's.
+#
+# Both source trees are built for the CPU targets of the official x86_64
+# binaries (its package images name generic, sandybridge, haswell and
+# x86-64-v4), not for `native`, so that they match the official binary where
+# the suite looks: precompile.jl's "Multiversioning" test, which runs when
+# CI is set, wants more than one target in Test's package image.
 #
 # Each side runs in shards of two workers.  The whole suite on one 16 GB
 # runner with four workers ran it out of memory -- GitHub shut the runner
 # down while `compileall` ran beside the LinearAlgebra tests -- and with
 # fewer workers it would not finish in a job's six hours.  A test's shard is
-# a function of its name alone, so both sides split the same names alike.
+# a function of its name alone, so all sides split the same names alike.
 #
 # Hours of runner time, so opt-in: `[run-linux]` in the pushed head commit's
 # message, or Run workflow from the Actions tab.
@@ -30,19 +39,33 @@ permissions:
 env:
   SHARDS: 4
   WORKERS: 2
+  # v1.13.5; this repository does not carry the tag, but the branch's
+  # history holds the commit.
+  UPSTREAM_COMMIT: f7631d187504626452bee31f4609bbd0ffbcad16
+  CPU_TARGET: generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1);x86-64-v4,-rdrnd,base(1)
 
 jobs:
-  branch:
-    name: This branch, built for Linux (shard ${{ matrix.shard }})
+  source:
+    name: ${{ matrix.tree }} built from source (shard ${{ matrix.shard }})
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[run-linux]')
     runs-on: ubuntu-latest
     timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
+        tree: [branch, v1.13.5]
         shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.tree == 'branch' && github.sha || env.UPSTREAM_COMMIT }}
+
+      # The shard script, which v1.13.5 does not have.
+      - uses: actions/checkout@v4
+        with:
+          path: .ci
+          sparse-checkout: .github/linux-test-shard.jl
+          sparse-checkout-cone-mode: false
 
       - name: Cache dependency downloads
         uses: actions/cache@v4
@@ -60,7 +83,7 @@ jobs:
           echo "cores: $(nproc)"
 
       - name: Build
-        run: make -j"$(nproc)"
+        run: make -j"$(nproc)" JULIA_CPU_TARGET="$CPU_TARGET"
 
       - name: Version
         run: ./julia --startup-file=no -e 'using InteractiveUtils; versioninfo(); println(Base.GIT_VERSION_INFO.commit)'
@@ -69,7 +92,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          tests=$(./julia --startup-file=no .github/linux-test-shard.jl test "$SHARDS" "$SHARD")
+          tests=$(./julia --startup-file=no .ci/.github/linux-test-shard.jl test "$SHARDS" "$SHARD")
           echo "shard $SHARD of $SHARDS: $tests"
           export JULIA_CPU_THREADS="$WORKERS"
           export JULIA_DEPOT_PATH="$RUNNER_TEMP/depot:"
@@ -80,7 +103,7 @@ jobs:
           ./julia --check-bounds=yes --startup-file=no --depwarn=error test/runtests.jl \
               $tests --buildroot="$PWD" --seed="0x$(printf '%x' "$GITHUB_RUN_ID")"
 
-  upstream:
+  binary:
     name: Official 1.13.5 binary (shard ${{ matrix.shard }})
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[run-linux]')
     runs-on: ubuntu-latest
