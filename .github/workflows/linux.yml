@@ -1,0 +1,92 @@
+name: Linux test suite
+
+# This branch built as a desktop julia (no IOS=1, the default configuration)
+# and Julia's own test suite run on it, beside the official 1.13.5 Linux
+# binary running its own test suite on an identical runner, with the same
+# selection, worker count and seed.  A test that fails in both is the
+# runner's; one that fails only on the branch is the branch's.
+#
+# Hours of runner time, so opt-in: `[run-linux]` in the pushed head commit's
+# message, or Run workflow from the Actions tab.
+
+on:
+  push:
+    branches: [llm/epic-cerf-bk9qy9, ios-port-rebase-1.13.5]
+  workflow_dispatch:
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  branch:
+    name: This branch, built for Linux
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[run-linux]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache dependency downloads
+        uses: actions/cache@v4
+        with:
+          path: deps/srccache
+          key: linux-srccache-v1-${{ hashFiles('deps/*.version', 'deps/checksums/**') }}
+          restore-keys: linux-srccache-v1-
+
+      - name: Toolchain
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gfortran
+          gcc --version | head -1
+          gfortran --version | head -1
+          echo "cores: $(nproc)"
+
+      - name: Build
+        run: make -j"$(nproc)"
+
+      - name: Version
+        run: ./julia --startup-file=no -e 'using InteractiveUtils; versioninfo(); println(Base.GIT_VERSION_INFO.commit)'
+
+      - name: Test suite
+        run: |
+          export JULIA_CPU_THREADS="$(nproc)"
+          export JULIA_DEPOT_PATH="$RUNNER_TEMP/depot:"
+          export JULIA_LOAD_PATH="@:@stdlib"
+          export JULIA_TESTS=true
+          ./julia --check-bounds=yes --startup-file=no --depwarn=error test/runtests.jl \
+              all --buildroot="$PWD" --seed="0x$(printf '%x' "$GITHUB_RUN_ID")"
+
+  upstream:
+    name: Official 1.13.5 binary
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[run-linux]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Download
+        run: |
+          cd "$RUNNER_TEMP"
+          base=https://julialang-s3.julialang.org/bin
+          curl -fsSLO --retry 3 "$base/linux/x64/1.13/julia-1.13.5-linux-x86_64.tar.gz"
+          curl -fsSLO --retry 3 "$base/checksums/julia-1.13.5.sha256"
+          grep ' julia-1.13.5-linux-x86_64.tar.gz$' julia-1.13.5.sha256 | sha256sum -c -
+          tar -xzf julia-1.13.5-linux-x86_64.tar.gz
+          echo "cores: $(nproc)"
+
+      - name: Version
+        run: |
+          "$RUNNER_TEMP/julia-1.13.5/bin/julia" --startup-file=no \
+              -e 'using InteractiveUtils; versioninfo(); println(Base.GIT_VERSION_INFO.commit)'
+
+      - name: Test suite
+        run: |
+          jl="$RUNNER_TEMP/julia-1.13.5"
+          export JULIA_CPU_THREADS="$(nproc)"
+          export JULIA_DEPOT_PATH="$RUNNER_TEMP/depot:"
+          export JULIA_LOAD_PATH="@:@stdlib"
+          export JULIA_TESTS=true
+          "$jl/bin/julia" --check-bounds=yes --startup-file=no --depwarn=error "$jl/share/julia/test/runtests.jl" \
+              all --seed="0x$(printf '%x' "$GITHUB_RUN_ID")"
