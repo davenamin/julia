@@ -119,11 +119,22 @@ jobs:
   # expanding sysimage-ios.mk, which cannot parse elsewhere.  Kept a separate
   # job because it needs no build, and so answers in seconds alongside
   # host-build rather than after it.
+  #
+  # Each macOS job's timeout-minutes sits near its slowest run rather than at
+  # GitHub's 360-minute default, because GitHub appears to hand a free macOS
+  # runner to the queued job with the shorter timeout.  Of ten times it started
+  # some of this workflow's macOS jobs queued together and dropped the others
+  # (see host-build-dropped), it never once dropped a job with a shorter
+  # timeout than one it started: the host build lost to these checks, and the
+  # iOS builds to both.  So: these checks at 10 minutes, the host build at 90
+  # (its slowest was 47), the iOS builds and test-suite shards at 300 (an iOS
+  # slice build with an empty dependency cache takes up to three hours, and the
+  # slowest shard about four).
   macos-checks:
     name: macOS-only checks
     needs: checks
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: &macos-checks-timeout 10
     steps: &macos-checks-steps
       - uses: actions/checkout@v4
       - run: python3 -m pip install --quiet --break-system-packages pyyaml || true
@@ -134,7 +145,7 @@ jobs:
     name: macOS host build
     needs: checks
     runs-on: macos-latest
-    timeout-minutes: 180
+    timeout-minutes: &host-build-timeout 90
     steps: &host-build-steps
       - uses: actions/checkout@v4
 
@@ -180,11 +191,20 @@ jobs:
           # configuration and never returns, leaving orphan julia processes
           # behind, so `make` never exits, the retry below never runs, and one
           # hang consumes the job's entire timeout-minutes budget.  Bound each
-          # attempt: a cached build finishes in about 20 minutes, so 50 leaves
-          # ample headroom and still fits three attempts.
-          attempt_timeout=$((50 * 60))
+          # attempt: a build finishes in 10 to 30 minutes, so 45 leaves ample
+          # headroom.  A retry is incremental and needs minutes, so the attempts
+          # share 60 minutes, leaving the steps after this one theirs (up to 20)
+          # inside the job's timeout.
+          attempt_timeout=$((45 * 60))
+          step_deadline=$(( $(date +%s) + 60 * 60 ))
 
           for attempt in 1 2 3; do
+              left=$(( step_deadline - $(date +%s) ))
+              if [[ "$left" -lt 300 ]]; then
+                  echo "::error::the build's attempts used up their 60 minutes (REPL flake and/or precompile hang)"
+                  exit 1
+              fi
+              this_timeout=$(( attempt_timeout < left ? attempt_timeout : left ))
               # `generic`, not the default `native`: the iOS jobs run this
               # julia on other runners, and one with an older CPU rejects an
               # image built for this one.
@@ -197,7 +217,7 @@ jobs:
               # orphan process" -- noise that would hide a real stray.  This
               # also makes the timeout an explicit flag instead of something
               # inferred from an exit status that SIGTERM shares.
-              deadline=$(( $(date +%s) + attempt_timeout ))
+              deadline=$(( $(date +%s) + this_timeout ))
               timed_out=0
               while kill -0 "$build_pid" 2>/dev/null; do
                   if [[ "$(date +%s)" -ge "$deadline" ]]; then
@@ -221,7 +241,7 @@ jobs:
                   # Killing the subshell orphans make and its julia children
                   # rather than reaping them, and those hold the depot locks a
                   # retry would wait on forever.
-                  echo "::warning::attempt $attempt exceeded ${attempt_timeout}s (precompile hang); killing strays and retrying"
+                  echo "::warning::attempt $attempt exceeded ${this_timeout}s (precompile hang); killing strays and retrying"
                   pkill -f "$PWD/usr/bin/julia" 2>/dev/null || true
                   pkill -x make 2>/dev/null || true
                   sleep 5
@@ -381,7 +401,7 @@ jobs:
        (github.event_name == 'pull_request' && contains(github.event.pull_request.title, '[run-ios]')) ||
        contains(github.event.head_commit.message, '[run-ios]'))
     runs-on: macos-latest
-    timeout-minutes: 360
+    timeout-minutes: &ios-timeout 300
     steps: &ios-sim-steps
       - uses: actions/checkout@v4
 
@@ -744,7 +764,7 @@ jobs:
        (github.event_name == 'pull_request' && contains(github.event.pull_request.title, '[run-ios]')) ||
        contains(github.event.head_commit.message, '[run-ios]'))
     runs-on: macos-latest
-    timeout-minutes: 360
+    timeout-minutes: *ios-timeout
     outputs:
       # A JSON list of shard numbers, empty unless the suite was published.
       shards: ${{ steps.published.outputs.shards }}
@@ -1347,7 +1367,7 @@ jobs:
     needs: [ios-sim-nocodegen-dropped, ios-sim-nocodegen-dropped-again, ios-sim-nocodegen-third]
     if: ${{ !cancelled() && (needs.ios-sim-nocodegen-dropped.outputs.shards || needs.ios-sim-nocodegen-dropped-again.outputs.shards || needs.ios-sim-nocodegen-third.outputs.shards) != '' }}
     runs-on: macos-latest
-    timeout-minutes: 360
+    timeout-minutes: *ios-timeout
     strategy:
       # One shard's failures say nothing about the others' tests.
       fail-fast: false
@@ -1360,8 +1380,8 @@ jobs:
       # past an hour without hanging.
       IOS_TEST_TIMEOUT_MINUTES: 150
       # No test set starts past this point, and every one still running is
-      # cut off by it, so results upload inside the job's 6-hour limit.
-      IOS_TEST_BUDGET_MINUTES: 330
+      # cut off by it, so results upload inside the job's timeout.
+      IOS_TEST_BUDGET_MINUTES: 270
     steps: &shard-steps
       - uses: actions/checkout@v4
         with:
@@ -1558,7 +1578,7 @@ jobs:
     needs: [ios-sim-nocodegen-unrun]
     if: ${{ !cancelled() && needs.ios-sim-nocodegen-unrun.outputs.shards != '' }}
     runs-on: macos-latest
-    timeout-minutes: 360
+    timeout-minutes: *ios-timeout
     strategy:
       fail-fast: false
       matrix:
@@ -1597,7 +1617,7 @@ jobs:
     needs: [ios-sim-nocodegen-unrun-twice]
     if: ${{ !cancelled() && needs.ios-sim-nocodegen-unrun-twice.outputs.shards != '' }}
     runs-on: macos-latest
-    timeout-minutes: 360
+    timeout-minutes: *ios-timeout
     strategy:
       fail-fast: false
       matrix:
@@ -1657,7 +1677,7 @@ jobs:
        (github.event_name == 'pull_request' && contains(github.event.pull_request.title, '[run-ios]')) ||
        contains(github.event.head_commit.message, '[run-ios]'))
     runs-on: macos-latest
-    timeout-minutes: 360
+    timeout-minutes: *ios-timeout
     steps: &ios-build-steps
       - uses: actions/checkout@v4
 
@@ -1845,7 +1865,7 @@ jobs:
     needs: host-build-dropped
     if: ${{ !cancelled() && contains(needs.host-build-dropped.outputs.jobs, '"macOS host build"') }}
     runs-on: macos-latest
-    timeout-minutes: 180
+    timeout-minutes: *host-build-timeout
     steps: *host-build-steps
 
   host-build-dropped-again:
@@ -1869,7 +1889,7 @@ jobs:
     needs: host-build-dropped-again
     if: ${{ !cancelled() && contains(needs.host-build-dropped-again.outputs.jobs, '"macOS host build (run again)"') }}
     runs-on: macos-latest
-    timeout-minutes: 180
+    timeout-minutes: *host-build-timeout
     steps: *host-build-steps
 
   ios-sim-dropped:
@@ -1892,7 +1912,7 @@ jobs:
     needs: ios-sim-dropped
     if: ${{ !cancelled() && contains(needs.ios-sim-dropped.outputs.jobs, '"iOS simulator build + run"') }}
     runs-on: macos-latest
-    timeout-minutes: 360
+    timeout-minutes: *ios-timeout
     steps: *ios-sim-steps
 
   ios-sim-dropped-again:
@@ -1916,7 +1936,7 @@ jobs:
     needs: ios-sim-dropped-again
     if: ${{ !cancelled() && contains(needs.ios-sim-dropped-again.outputs.jobs, '"iOS simulator build + run (run again)"') }}
     runs-on: macos-latest
-    timeout-minutes: 360
+    timeout-minutes: *ios-timeout
     steps: *ios-sim-steps
 
   ios-sim-nocodegen-dropped:
@@ -1940,7 +1960,7 @@ jobs:
     needs: ios-sim-nocodegen-dropped
     if: ${{ !cancelled() && contains(needs.ios-sim-nocodegen-dropped.outputs.jobs, '"iOS simulator build + run (IOS_CODEGEN=0)"') }}
     runs-on: macos-latest
-    timeout-minutes: 360
+    timeout-minutes: *ios-timeout
     outputs:
       shards: ${{ steps.published.outputs.shards }}
     env: *ios-sim-nocodegen-env
@@ -1968,7 +1988,7 @@ jobs:
     needs: ios-sim-nocodegen-dropped-again
     if: ${{ !cancelled() && contains(needs.ios-sim-nocodegen-dropped-again.outputs.jobs, '"iOS simulator build + run (IOS_CODEGEN=0, run again)"') }}
     runs-on: macos-latest
-    timeout-minutes: 360
+    timeout-minutes: *ios-timeout
     outputs:
       shards: ${{ steps.published.outputs.shards }}
     env: *ios-sim-nocodegen-env
@@ -1994,7 +2014,7 @@ jobs:
     needs: ios-build-dropped
     if: ${{ !cancelled() && contains(needs.ios-build-dropped.outputs.jobs, '"iOS device cross-build"') }}
     runs-on: macos-latest
-    timeout-minutes: 360
+    timeout-minutes: *ios-timeout
     steps: *ios-build-steps
 
   ios-build-dropped-again:
@@ -2018,7 +2038,7 @@ jobs:
     needs: ios-build-dropped-again
     if: ${{ !cancelled() && contains(needs.ios-build-dropped-again.outputs.jobs, '"iOS device cross-build (run again)"') }}
     runs-on: macos-latest
-    timeout-minutes: 360
+    timeout-minutes: *ios-timeout
     steps: *ios-build-steps
 
   macos-checks-dropped:
@@ -2040,7 +2060,7 @@ jobs:
     needs: macos-checks-dropped
     if: ${{ !cancelled() && contains(needs.macos-checks-dropped.outputs.jobs, '"macOS-only checks"') }}
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: *macos-checks-timeout
     steps: *macos-checks-steps
 
   macos-checks-dropped-again:
@@ -2063,5 +2083,5 @@ jobs:
     needs: macos-checks-dropped-again
     if: ${{ !cancelled() && contains(needs.macos-checks-dropped-again.outputs.jobs, '"macOS-only checks (run again)"') }}
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: *macos-checks-timeout
     steps: *macos-checks-steps
