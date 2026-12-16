@@ -372,9 +372,10 @@ jobs:
 
   ios-sim:
     name: iOS simulator build + run
-    needs: [host-build-dropped, host-build-again]
+    needs: [host-build-dropped, host-build-dropped-again, host-build-third]
     if: >-
-      (needs.host-build-dropped.outputs.built == 'true' || needs.host-build-again.result == 'success') &&
+      (needs.host-build-dropped.outputs.built == 'true' || needs.host-build-dropped-again.outputs.built == 'true' ||
+       needs.host-build-third.result == 'success') &&
       !cancelled() &&
       ((github.event_name == 'workflow_dispatch' && inputs.run_ios_sim) ||
        (github.event_name == 'pull_request' && contains(github.event.pull_request.title, '[run-ios]')) ||
@@ -734,9 +735,10 @@ jobs:
   # shards need.
   ios-sim-nocodegen:
     name: iOS simulator build + run (IOS_CODEGEN=0)
-    needs: [host-build-dropped, host-build-again]
+    needs: [host-build-dropped, host-build-dropped-again, host-build-third]
     if: >-
-      (needs.host-build-dropped.outputs.built == 'true' || needs.host-build-again.result == 'success') &&
+      (needs.host-build-dropped.outputs.built == 'true' || needs.host-build-dropped-again.outputs.built == 'true' ||
+       needs.host-build-third.result == 'success') &&
       !cancelled() &&
       ((github.event_name == 'workflow_dispatch' && inputs.run_ios_sim) ||
        (github.event_name == 'pull_request' && contains(github.event.pull_request.title, '[run-ios]')) ||
@@ -1342,15 +1344,15 @@ jobs:
   # that point passed.
   ios-sim-nocodegen-suite:
     name: "Julia test suite, IOS_CODEGEN=0 simulator (shard ${{ matrix.shard }})"
-    needs: [ios-sim-nocodegen-dropped, ios-sim-nocodegen-again]
-    if: ${{ !cancelled() && (needs.ios-sim-nocodegen-dropped.outputs.shards || needs.ios-sim-nocodegen-again.outputs.shards) != '' }}
+    needs: [ios-sim-nocodegen-dropped, ios-sim-nocodegen-dropped-again, ios-sim-nocodegen-third]
+    if: ${{ !cancelled() && (needs.ios-sim-nocodegen-dropped.outputs.shards || needs.ios-sim-nocodegen-dropped-again.outputs.shards || needs.ios-sim-nocodegen-third.outputs.shards) != '' }}
     runs-on: macos-latest
     timeout-minutes: 360
     strategy:
       # One shard's failures say nothing about the others' tests.
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON((needs.ios-sim-nocodegen-dropped.outputs.shards || needs.ios-sim-nocodegen-again.outputs.shards)) }}
+        shard: ${{ fromJSON((needs.ios-sim-nocodegen-dropped.outputs.shards || needs.ios-sim-nocodegen-dropped-again.outputs.shards || needs.ios-sim-nocodegen-third.outputs.shards)) }}
     env: &shard-env
       IOS_TEST_JOBS: 2
       # A hung test set is killed at this point and reported as a timeout.
@@ -1502,8 +1504,8 @@ jobs:
   # the third try, below, does wait.
   ios-sim-nocodegen-unrun:
     name: Shards GitHub never started (IOS_CODEGEN=0 simulator)
-    needs: [ios-sim-nocodegen-dropped, ios-sim-nocodegen-again]
-    if: ${{ !cancelled() && (needs.ios-sim-nocodegen-dropped.outputs.shards || needs.ios-sim-nocodegen-again.outputs.shards) != '' }}
+    needs: [ios-sim-nocodegen-dropped, ios-sim-nocodegen-dropped-again, ios-sim-nocodegen-third]
+    if: ${{ !cancelled() && (needs.ios-sim-nocodegen-dropped.outputs.shards || needs.ios-sim-nocodegen-dropped-again.outputs.shards || needs.ios-sim-nocodegen-third.outputs.shards) != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -1515,7 +1517,7 @@ jobs:
       - id: unrun
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECT: ${{ needs.ios-sim-nocodegen-dropped.outputs.shards || needs.ios-sim-nocodegen-again.outputs.shards }}
+          EXPECT: ${{ needs.ios-sim-nocodegen-dropped.outputs.shards || needs.ios-sim-nocodegen-dropped-again.outputs.shards || needs.ios-sim-nocodegen-third.outputs.shards }}
           SUFFIX: ''
           WHAT: never started
           NEXT: running them once more
@@ -1608,8 +1610,8 @@ jobs:
   # `lost`, which fails here even if every shard that finished was green.
   ios-sim-nocodegen-report:
     name: Julia test suite report (IOS_CODEGEN=0 simulator)
-    needs: [ios-sim-nocodegen-dropped, ios-sim-nocodegen-again, ios-sim-nocodegen-suite, ios-sim-nocodegen-suite-retry, ios-sim-nocodegen-suite-retry-twice]
-    if: ${{ !cancelled() && (needs.ios-sim-nocodegen-dropped.outputs.shards || needs.ios-sim-nocodegen-again.outputs.shards) != '' }}
+    needs: [ios-sim-nocodegen-dropped, ios-sim-nocodegen-dropped-again, ios-sim-nocodegen-third, ios-sim-nocodegen-suite, ios-sim-nocodegen-suite-retry, ios-sim-nocodegen-suite-retry-twice]
+    if: ${{ !cancelled() && (needs.ios-sim-nocodegen-dropped.outputs.shards || needs.ios-sim-nocodegen-dropped-again.outputs.shards || needs.ios-sim-nocodegen-third.outputs.shards) != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -1646,9 +1648,10 @@ jobs:
 
   ios-build:
     name: iOS device cross-build
-    needs: [host-build-dropped, host-build-again]
+    needs: [host-build-dropped, host-build-dropped-again, host-build-third]
     if: >-
-      (needs.host-build-dropped.outputs.built == 'true' || needs.host-build-again.result == 'success') &&
+      (needs.host-build-dropped.outputs.built == 'true' || needs.host-build-dropped-again.outputs.built == 'true' ||
+       needs.host-build-third.result == 'success') &&
       !cancelled() &&
       ((github.event_name == 'workflow_dispatch' && inputs.run_ios_build) ||
        (github.event_name == 'pull_request' && contains(github.event.pull_request.title, '[run-ios]')) ||
@@ -1787,18 +1790,21 @@ jobs:
   # GitHub drops a queued macOS job it finds no runner for, builds as well as
   # test-suite shards: the host build in several runs, the simulator and
   # device builds in four attempts of another, and everything after them was
-  # skipped until someone pressed Re-run.  Each such build gets one more try.
-  # The `-dropped` jobs list it if it was cancelled having run no step (so not
-  # a build that started and failed, timed out or was cancelled by hand), and
-  # the `-again` jobs repeat its steps.
+  # skipped until someone pressed Re-run.  Each such build gets two more
+  # tries.  The `-dropped` jobs list it if it was cancelled having run no step
+  # (so not a build that started and failed, timed out or was cancelled by
+  # hand), and the `-again` jobs repeat its steps; the `-dropped-again` and
+  # `-third` jobs do the same for the second try, after a wait, since a
+  # shortage of runners has lasted past one quarter-hour attempt.
   #
   # A dropped job is `cancelled` in `needs`, and `cancelled()` is true in any
   # job that directly needs a cancelled job, which `!cancelled()` then skips:
   # a `-dropped` job that ran only on `!cancelled()` never ran after a drop.
   # So each `-dropped` job runs on `always()` once its build has run at all,
   # and passes on whether the build succeeded (and the simulator build's shard
-  # list); the jobs after a build need its `-dropped` job and its `-again` job,
-  # never the build itself, so that `cancelled()` there means a cancelled run.
+  # list); the jobs after a build need its `-dropped`, `-dropped-again` and
+  # `-third` jobs, never a try that may have been dropped, so that
+  # `cancelled()` there means a cancelled run.
   host-build-dropped:
     name: Builds GitHub never started (macOS host build)
     needs: host-build
@@ -1827,6 +1833,10 @@ jobs:
           echo "never started: $dropped"
           if [ "$dropped" != "[]" ]; then
               echo "::warning title=Build never started::GitHub found no runner for $dropped; trying once more"
+              if [ "${WAIT_MINUTES:-0}" -gt 0 ]; then
+                  echo "waiting $WAIT_MINUTES minutes before the last try"
+                  sleep $((WAIT_MINUTES * 60))
+              fi
           fi
           echo "jobs=$dropped" >> "$GITHUB_OUTPUT"
 
@@ -1834,6 +1844,30 @@ jobs:
     name: macOS host build (run again)
     needs: host-build-dropped
     if: ${{ !cancelled() && contains(needs.host-build-dropped.outputs.jobs, '"macOS host build"') }}
+    runs-on: macos-latest
+    timeout-minutes: 180
+    steps: *host-build-steps
+
+  host-build-dropped-again:
+    name: Builds GitHub never started twice (macOS host build)
+    needs: host-build-again
+    if: ${{ always() && needs.host-build-again.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      actions: read
+    outputs:
+      jobs: ${{ steps.dropped.outputs.jobs }}
+      built: ${{ needs.host-build-again.result == 'success' }}
+    env:
+      JOBS: '["macOS host build (run again)"]'
+      WAIT_MINUTES: 20
+    steps: *dropped-steps
+
+  host-build-third:
+    name: macOS host build (third try)
+    needs: host-build-dropped-again
+    if: ${{ !cancelled() && contains(needs.host-build-dropped-again.outputs.jobs, '"macOS host build (run again)"') }}
     runs-on: macos-latest
     timeout-minutes: 180
     steps: *host-build-steps
@@ -1857,6 +1891,30 @@ jobs:
     name: iOS simulator build + run (run again)
     needs: ios-sim-dropped
     if: ${{ !cancelled() && contains(needs.ios-sim-dropped.outputs.jobs, '"iOS simulator build + run"') }}
+    runs-on: macos-latest
+    timeout-minutes: 360
+    steps: *ios-sim-steps
+
+  ios-sim-dropped-again:
+    name: Builds GitHub never started twice (iOS simulator build + run)
+    needs: ios-sim-again
+    if: ${{ always() && needs.ios-sim-again.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      actions: read
+    outputs:
+      jobs: ${{ steps.dropped.outputs.jobs }}
+      built: ${{ needs.ios-sim-again.result == 'success' }}
+    env:
+      JOBS: '["iOS simulator build + run (run again)"]'
+      WAIT_MINUTES: 20
+    steps: *dropped-steps
+
+  ios-sim-third:
+    name: iOS simulator build + run (third try)
+    needs: ios-sim-dropped-again
+    if: ${{ !cancelled() && contains(needs.ios-sim-dropped-again.outputs.jobs, '"iOS simulator build + run (run again)"') }}
     runs-on: macos-latest
     timeout-minutes: 360
     steps: *ios-sim-steps
@@ -1888,6 +1946,34 @@ jobs:
     env: *ios-sim-nocodegen-env
     steps: *ios-sim-nocodegen-steps
 
+  ios-sim-nocodegen-dropped-again:
+    name: Builds GitHub never started twice (iOS simulator build + run (IOS_CODEGEN=0))
+    needs: ios-sim-nocodegen-again
+    if: ${{ always() && needs.ios-sim-nocodegen-again.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      actions: read
+    outputs:
+      jobs: ${{ steps.dropped.outputs.jobs }}
+      built: ${{ needs.ios-sim-nocodegen-again.result == 'success' }}
+      shards: ${{ needs.ios-sim-nocodegen-again.outputs.shards }}
+    env:
+      JOBS: '["iOS simulator build + run (IOS_CODEGEN=0, run again)"]'
+      WAIT_MINUTES: 20
+    steps: *dropped-steps
+
+  ios-sim-nocodegen-third:
+    name: iOS simulator build + run (IOS_CODEGEN=0, third try)
+    needs: ios-sim-nocodegen-dropped-again
+    if: ${{ !cancelled() && contains(needs.ios-sim-nocodegen-dropped-again.outputs.jobs, '"iOS simulator build + run (IOS_CODEGEN=0, run again)"') }}
+    runs-on: macos-latest
+    timeout-minutes: 360
+    outputs:
+      shards: ${{ steps.published.outputs.shards }}
+    env: *ios-sim-nocodegen-env
+    steps: *ios-sim-nocodegen-steps
+
   ios-build-dropped:
     name: Builds GitHub never started (iOS device cross-build)
     needs: ios-build
@@ -1911,6 +1997,30 @@ jobs:
     timeout-minutes: 360
     steps: *ios-build-steps
 
+  ios-build-dropped-again:
+    name: Builds GitHub never started twice (iOS device cross-build)
+    needs: ios-build-again
+    if: ${{ always() && needs.ios-build-again.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      actions: read
+    outputs:
+      jobs: ${{ steps.dropped.outputs.jobs }}
+      built: ${{ needs.ios-build-again.result == 'success' }}
+    env:
+      JOBS: '["iOS device cross-build (run again)"]'
+      WAIT_MINUTES: 20
+    steps: *dropped-steps
+
+  ios-build-third:
+    name: iOS device cross-build (third try)
+    needs: ios-build-dropped-again
+    if: ${{ !cancelled() && contains(needs.ios-build-dropped-again.outputs.jobs, '"iOS device cross-build (run again)"') }}
+    runs-on: macos-latest
+    timeout-minutes: 360
+    steps: *ios-build-steps
+
   macos-checks-dropped:
     name: Builds GitHub never started (macOS-only checks)
     needs: macos-checks
@@ -1929,6 +2039,29 @@ jobs:
     name: macOS-only checks (run again)
     needs: macos-checks-dropped
     if: ${{ !cancelled() && contains(needs.macos-checks-dropped.outputs.jobs, '"macOS-only checks"') }}
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps: *macos-checks-steps
+
+  macos-checks-dropped-again:
+    name: Builds GitHub never started twice (macOS-only checks)
+    needs: macos-checks-again
+    if: ${{ always() && needs.macos-checks-again.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      actions: read
+    outputs:
+      jobs: ${{ steps.dropped.outputs.jobs }}
+    env:
+      JOBS: '["macOS-only checks (run again)"]'
+      WAIT_MINUTES: 20
+    steps: *dropped-steps
+
+  macos-checks-third:
+    name: macOS-only checks (third try)
+    needs: macos-checks-dropped-again
+    if: ${{ !cancelled() && contains(needs.macos-checks-dropped-again.outputs.jobs, '"macOS-only checks (run again)"') }}
     runs-on: macos-latest
     timeout-minutes: 20
     steps: *macos-checks-steps
