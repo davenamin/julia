@@ -1813,9 +1813,13 @@ jobs:
   # skipped until someone pressed Re-run.  Each such build gets two more
   # tries.  The `-dropped` jobs list it if it was cancelled having run no step
   # (so not a build that started and failed, timed out or was cancelled by
-  # hand), and the `-again` jobs repeat its steps; the `-dropped-again` and
-  # `-third` jobs do the same for the second try, after a wait, since a
-  # shortage of runners has lasted past one quarter-hour attempt.
+  # hand, whose annotations say so), and the `-again` jobs repeat its steps;
+  # the `-dropped-again`, `-wait` and `-third` jobs do the same for the second
+  # try, after a wait, since a shortage of runners has lasted past one
+  # quarter-hour attempt.  The wait is a job of its own, not part of the
+  # `always()` job before it, so that cancelling the run (as a newer push does)
+  # cancels the wait too, rather than leaving the run, and the next one queued
+  # behind it, waiting out the 20 minutes.
   #
   # A dropped job is `cancelled` in `needs`, and `cancelled()` is true in any
   # job that directly needs a cancelled job, which `!cancelled()` then skips:
@@ -1833,6 +1837,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: read
+      # The jobs' annotations, which say why a job was cancelled.
+      checks: read
     outputs:
       # A JSON list of the job names below that GitHub never started.
       jobs: ${{ steps.dropped.outputs.jobs }}
@@ -1846,17 +1852,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           api="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
-          dropped=$(gh api "$api?per_page=100" | jq -c --argjson names "$JOBS" '[.jobs[]
+          unstarted=$(gh api "$api?per_page=100" | jq -c --argjson names "$JOBS" '[.jobs[]
               | select(.name as $n | $names | index($n))
               | select(.conclusion == "cancelled" and (.steps | length) == 0)
-              | .name]')
+              | {id, name}]')
+          # A job its run's cancellation took while queued (a newer push, or
+          # by hand) looks the same, and is no drop: its annotation says which.
+          dropped='[]'
+          for id in $(jq -r '.[].id' <<<"$unstarted"); do
+              if why=$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '.[].message'); then
+                  if ! grep -q 'not acquired by Runner' <<<"$why"; then
+                      echo "job $id was cancelled, not dropped: $why"
+                      continue
+                  fi
+              else
+                  echo "::warning::could not read why job $id was cancelled; taking it as dropped"
+              fi
+              dropped=$(jq -c --argjson u "$unstarted" --argjson id "$id" '. + [$u[] | select(.id == $id) | .name]' <<<"$dropped")
+          done
           echo "never started: $dropped"
           if [ "$dropped" != "[]" ]; then
               echo "::warning title=Build never started::GitHub found no runner for $dropped; trying once more"
-              if [ "${WAIT_MINUTES:-0}" -gt 0 ]; then
-                  echo "waiting $WAIT_MINUTES minutes before the last try"
-                  sleep $((WAIT_MINUTES * 60))
-              fi
           fi
           echo "jobs=$dropped" >> "$GITHUB_OUTPUT"
 
@@ -1873,21 +1889,31 @@ jobs:
     needs: host-build-again
     if: ${{ always() && needs.host-build-again.result != 'skipped' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 10
     permissions:
       actions: read
+      checks: read
     outputs:
       jobs: ${{ steps.dropped.outputs.jobs }}
       built: ${{ needs.host-build-again.result == 'success' }}
     env:
       JOBS: '["macOS host build (run again)"]'
-      WAIT_MINUTES: 20
     steps: *dropped-steps
+
+  host-build-wait:
+    name: Wait before the last try (macOS host build)
+    needs: host-build-dropped-again
+    if: ${{ !cancelled() && contains(needs.host-build-dropped-again.outputs.jobs, '"macOS host build (run again)"') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps: &wait-steps
+      - name: Wait 20 minutes for macOS runners to free up
+        run: sleep 1200
 
   host-build-third:
     name: macOS host build (third try)
-    needs: host-build-dropped-again
-    if: ${{ !cancelled() && contains(needs.host-build-dropped-again.outputs.jobs, '"macOS host build (run again)"') }}
+    needs: host-build-wait
+    if: ${{ !cancelled() && needs.host-build-wait.result == 'success' }}
     runs-on: macos-latest
     timeout-minutes: *host-build-timeout
     steps: *host-build-steps
@@ -1900,6 +1926,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: read
+      checks: read
     outputs:
       jobs: ${{ steps.dropped.outputs.jobs }}
       built: ${{ needs.ios-sim.result == 'success' }}
@@ -1920,21 +1947,29 @@ jobs:
     needs: ios-sim-again
     if: ${{ always() && needs.ios-sim-again.result != 'skipped' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 10
     permissions:
       actions: read
+      checks: read
     outputs:
       jobs: ${{ steps.dropped.outputs.jobs }}
       built: ${{ needs.ios-sim-again.result == 'success' }}
     env:
       JOBS: '["iOS simulator build + run (run again)"]'
-      WAIT_MINUTES: 20
     steps: *dropped-steps
+
+  ios-sim-wait:
+    name: Wait before the last try (iOS simulator build + run)
+    needs: ios-sim-dropped-again
+    if: ${{ !cancelled() && contains(needs.ios-sim-dropped-again.outputs.jobs, '"iOS simulator build + run (run again)"') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps: *wait-steps
 
   ios-sim-third:
     name: iOS simulator build + run (third try)
-    needs: ios-sim-dropped-again
-    if: ${{ !cancelled() && contains(needs.ios-sim-dropped-again.outputs.jobs, '"iOS simulator build + run (run again)"') }}
+    needs: ios-sim-wait
+    if: ${{ !cancelled() && needs.ios-sim-wait.result == 'success' }}
     runs-on: macos-latest
     timeout-minutes: *ios-timeout
     steps: *ios-sim-steps
@@ -1947,6 +1982,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: read
+      checks: read
     outputs:
       jobs: ${{ steps.dropped.outputs.jobs }}
       built: ${{ needs.ios-sim-nocodegen.result == 'success' }}
@@ -1971,22 +2007,30 @@ jobs:
     needs: ios-sim-nocodegen-again
     if: ${{ always() && needs.ios-sim-nocodegen-again.result != 'skipped' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 10
     permissions:
       actions: read
+      checks: read
     outputs:
       jobs: ${{ steps.dropped.outputs.jobs }}
       built: ${{ needs.ios-sim-nocodegen-again.result == 'success' }}
       shards: ${{ needs.ios-sim-nocodegen-again.outputs.shards }}
     env:
       JOBS: '["iOS simulator build + run (IOS_CODEGEN=0, run again)"]'
-      WAIT_MINUTES: 20
     steps: *dropped-steps
+
+  ios-sim-nocodegen-wait:
+    name: Wait before the last try (iOS simulator build + run (IOS_CODEGEN=0))
+    needs: ios-sim-nocodegen-dropped-again
+    if: ${{ !cancelled() && contains(needs.ios-sim-nocodegen-dropped-again.outputs.jobs, '"iOS simulator build + run (IOS_CODEGEN=0, run again)"') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps: *wait-steps
 
   ios-sim-nocodegen-third:
     name: iOS simulator build + run (IOS_CODEGEN=0, third try)
-    needs: ios-sim-nocodegen-dropped-again
-    if: ${{ !cancelled() && contains(needs.ios-sim-nocodegen-dropped-again.outputs.jobs, '"iOS simulator build + run (IOS_CODEGEN=0, run again)"') }}
+    needs: ios-sim-nocodegen-wait
+    if: ${{ !cancelled() && needs.ios-sim-nocodegen-wait.result == 'success' }}
     runs-on: macos-latest
     timeout-minutes: *ios-timeout
     outputs:
@@ -2002,6 +2046,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: read
+      checks: read
     outputs:
       jobs: ${{ steps.dropped.outputs.jobs }}
       built: ${{ needs.ios-build.result == 'success' }}
@@ -2022,21 +2067,29 @@ jobs:
     needs: ios-build-again
     if: ${{ always() && needs.ios-build-again.result != 'skipped' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 10
     permissions:
       actions: read
+      checks: read
     outputs:
       jobs: ${{ steps.dropped.outputs.jobs }}
       built: ${{ needs.ios-build-again.result == 'success' }}
     env:
       JOBS: '["iOS device cross-build (run again)"]'
-      WAIT_MINUTES: 20
     steps: *dropped-steps
+
+  ios-build-wait:
+    name: Wait before the last try (iOS device cross-build)
+    needs: ios-build-dropped-again
+    if: ${{ !cancelled() && contains(needs.ios-build-dropped-again.outputs.jobs, '"iOS device cross-build (run again)"') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps: *wait-steps
 
   ios-build-third:
     name: iOS device cross-build (third try)
-    needs: ios-build-dropped-again
-    if: ${{ !cancelled() && contains(needs.ios-build-dropped-again.outputs.jobs, '"iOS device cross-build (run again)"') }}
+    needs: ios-build-wait
+    if: ${{ !cancelled() && needs.ios-build-wait.result == 'success' }}
     runs-on: macos-latest
     timeout-minutes: *ios-timeout
     steps: *ios-build-steps
@@ -2049,6 +2102,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: read
+      checks: read
     outputs:
       jobs: ${{ steps.dropped.outputs.jobs }}
     env:
@@ -2068,20 +2122,28 @@ jobs:
     needs: macos-checks-again
     if: ${{ always() && needs.macos-checks-again.result != 'skipped' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 10
     permissions:
       actions: read
+      checks: read
     outputs:
       jobs: ${{ steps.dropped.outputs.jobs }}
     env:
       JOBS: '["macOS-only checks (run again)"]'
-      WAIT_MINUTES: 20
     steps: *dropped-steps
+
+  macos-checks-wait:
+    name: Wait before the last try (macOS-only checks)
+    needs: macos-checks-dropped-again
+    if: ${{ !cancelled() && contains(needs.macos-checks-dropped-again.outputs.jobs, '"macOS-only checks (run again)"') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps: *wait-steps
 
   macos-checks-third:
     name: macOS-only checks (third try)
-    needs: macos-checks-dropped-again
-    if: ${{ !cancelled() && contains(needs.macos-checks-dropped-again.outputs.jobs, '"macOS-only checks (run again)"') }}
+    needs: macos-checks-wait
+    if: ${{ !cancelled() && needs.macos-checks-wait.result == 'success' }}
     runs-on: macos-latest
     timeout-minutes: *macos-checks-timeout
     steps: *macos-checks-steps
