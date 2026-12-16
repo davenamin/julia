@@ -1750,11 +1750,14 @@ jobs:
   # until someone pressed Re-run.  Each such build gets one more try.  The
   # `-dropped` jobs list it if it was cancelled having run no step (so not a
   # build that started and failed, timed out or was cancelled by hand), and
-  # the `-again` jobs repeat its steps; what comes after takes either.
+  # the `-again` jobs repeat its steps; what comes after takes either.  The
+  # jobs API calls a dropped job cancelled, but `needs` gives the jobs after
+  # it `failure` -- a check on `cancelled` alone never ran -- so the
+  # `-dropped` jobs run on either and let the job list decide.
   host-build-dropped:
     name: Builds GitHub never started (macOS host build)
     needs: host-build
-    if: ${{ !cancelled() && needs.host-build.result == 'cancelled' }}
+    if: ${{ !cancelled() && (needs.host-build.result == 'failure' || needs.host-build.result == 'cancelled') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -1791,7 +1794,7 @@ jobs:
   ios-sim-dropped:
     name: Builds GitHub never started (iOS simulator build + run)
     needs: ios-sim
-    if: ${{ !cancelled() && needs.ios-sim.result == 'cancelled' }}
+    if: ${{ !cancelled() && (needs.ios-sim.result == 'failure' || needs.ios-sim.result == 'cancelled') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -1813,7 +1816,7 @@ jobs:
   ios-sim-nocodegen-dropped:
     name: Builds GitHub never started (iOS simulator build + run, IOS_CODEGEN=0)
     needs: ios-sim-nocodegen
-    if: ${{ !cancelled() && needs.ios-sim-nocodegen.result == 'cancelled' }}
+    if: ${{ !cancelled() && (needs.ios-sim-nocodegen.result == 'failure' || needs.ios-sim-nocodegen.result == 'cancelled') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -1838,7 +1841,7 @@ jobs:
   ios-build-dropped:
     name: Builds GitHub never started (iOS device cross-build)
     needs: ios-build
-    if: ${{ !cancelled() && needs.ios-build.result == 'cancelled' }}
+    if: ${{ !cancelled() && (needs.ios-build.result == 'failure' || needs.ios-build.result == 'cancelled') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
