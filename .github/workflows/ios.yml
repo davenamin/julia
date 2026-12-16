@@ -1815,11 +1815,13 @@ jobs:
   # (so not a build that started and failed, timed out or was cancelled by
   # hand, whose annotations say so), and the `-again` jobs repeat its steps;
   # the `-dropped-again`, `-wait` and `-third` jobs do the same for the second
-  # try, after a wait, since a shortage of runners has lasted past one
-  # quarter-hour attempt.  The wait is a job of its own, not part of the
-  # `always()` job before it, so that cancelling the run (as a newer push does)
-  # cancels the wait too, rather than leaving the run, and the next one queued
-  # behind it, waiting out the 20 minutes.
+  # try, after a wait.  The wait is long, three hours, because a shortage of
+  # runners that outlasts two quarter-hour tries tends to last hours more: of
+  # nine in these runs, one ended within the next 35 minutes (as a 20-minute
+  # wait allowed for), and five within three hours.  The wait is a job of its
+  # own, not part of the `always()` job before it, so that cancelling the run
+  # (as a newer push does) cancels the wait too, rather than leaving the run,
+  # and the next one queued behind it, waiting out the three hours.
   #
   # A dropped job is `cancelled` in `needs`, and `cancelled()` is true in any
   # job that directly needs a cancelled job, which `!cancelled()` then skips:
@@ -1905,10 +1907,10 @@ jobs:
     needs: host-build-dropped-again
     if: ${{ !cancelled() && contains(needs.host-build-dropped-again.outputs.jobs, '"macOS host build (run again)"') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 200
     steps: &wait-steps
-      - name: Wait 20 minutes for macOS runners to free up
-        run: sleep 1200
+      - name: Wait 3 hours for macOS runners to free up
+        run: sleep 10800
 
   host-build-third:
     name: macOS host build (third try)
@@ -1963,7 +1965,7 @@ jobs:
     needs: ios-sim-dropped-again
     if: ${{ !cancelled() && contains(needs.ios-sim-dropped-again.outputs.jobs, '"iOS simulator build + run (run again)"') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 200
     steps: *wait-steps
 
   ios-sim-third:
@@ -2024,7 +2026,7 @@ jobs:
     needs: ios-sim-nocodegen-dropped-again
     if: ${{ !cancelled() && contains(needs.ios-sim-nocodegen-dropped-again.outputs.jobs, '"iOS simulator build + run (IOS_CODEGEN=0, run again)"') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 200
     steps: *wait-steps
 
   ios-sim-nocodegen-third:
@@ -2083,7 +2085,7 @@ jobs:
     needs: ios-build-dropped-again
     if: ${{ !cancelled() && contains(needs.ios-build-dropped-again.outputs.jobs, '"iOS device cross-build (run again)"') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 200
     steps: *wait-steps
 
   ios-build-third:
@@ -2137,7 +2139,7 @@ jobs:
     needs: macos-checks-dropped-again
     if: ${{ !cancelled() && contains(needs.macos-checks-dropped-again.outputs.jobs, '"macOS-only checks (run again)"') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 200
     steps: *wait-steps
 
   macos-checks-third:
