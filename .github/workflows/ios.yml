@@ -1496,13 +1496,15 @@ jobs:
   # shard is cancelled having run no step at all; this lists those, and
   # ios-sim-nocodegen-suite-retry runs each of them once more (and
   # ios-sim-nocodegen-suite-retry-twice a third time, if need be).  A shard
-  # that started is never run again, whatever became of it.
+  # that started is never run again, whatever became of it.  This job starts
+  # with the shards and watches them, since a job that needed the shards
+  # would wait for the slowest of them, hours after GitHub gave up on one.
   ios-sim-nocodegen-unrun:
     name: Shards GitHub never started (IOS_CODEGEN=0 simulator)
-    needs: [ios-sim-nocodegen, ios-sim-nocodegen-again, ios-sim-nocodegen-suite]
+    needs: [ios-sim-nocodegen, ios-sim-nocodegen-again]
     if: ${{ !cancelled() && (needs.ios-sim-nocodegen.outputs.shards || needs.ios-sim-nocodegen-again.outputs.shards) != '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 60
     permissions:
       actions: read
     outputs:
@@ -1512,15 +1514,36 @@ jobs:
       - id: unrun
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
+          EXPECT: ${{ needs.ios-sim-nocodegen.outputs.shards || needs.ios-sim-nocodegen-again.outputs.shards }}
+          SUFFIX: ''
+          WHAT: never started
+          NEXT: running them once more
+        run: &await-unrun-shards |
           jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
-          shards=$(gh api "$jobs?per_page=100" --jq '[.jobs[]
-              | select(.name | test("^Julia test suite, IOS_CODEGEN=0 simulator \\(shard [0-9]+\\)$"))
-              | select(.conclusion == "cancelled" and (.steps | length) == 0)
-              | .name | capture("shard (?<n>[0-9]+)").n | tonumber] | sort')
-          echo "shards never started: $shards"
+          # Each expected shard either starts on a runner or is given up on
+          # by GitHub, about a quarter of an hour after it was queued.
+          # Waiting for that, rather than for the shards to finish, lets a
+          # dropped shard's next try start while the others still run.
+          deadline=$((SECONDS + 45 * 60))
+          while :; do
+              state=$(gh api "$jobs?per_page=100" | jq -c --arg suffix "$SUFFIX" '[.jobs[]
+                  | select(.name | test("^Julia test suite, IOS_CODEGEN=0 simulator \\(shard [0-9]+" + $suffix + "\\)$"))
+                  | {n: (.name | capture("shard (?<n>[0-9]+)").n | tonumber),
+                     queued: (.status == "queued" or .status == "waiting" or .status == "pending" or .status == "requested"),
+                     dropped: (.status == "completed" and .conclusion == "cancelled" and (.steps | length) == 0)}]')
+              pending=$(jq -nc --argjson want "$EXPECT" --argjson s "$state" \
+                  '$want - [$s[] | select(.queued | not) | .n]')
+              [ "$pending" = "[]" ] && break
+              if [ "$SECONDS" -ge "$deadline" ]; then
+                  echo "::warning title=Shards still queued::shard(s) $pending neither started nor were dropped in 45 minutes"
+                  break
+              fi
+              sleep 30
+          done
+          shards=$(jq -nc --argjson s "$state" '[$s[] | select(.dropped) | .n] | unique')
+          echo "shards $WHAT: $shards"
           if [ "$shards" != "[]" ]; then
-              echo "::warning title=Shards never started::GitHub found no runner for shard(s) $shards; running them once more"
+              echo "::warning title=Shards $WHAT::GitHub found no runner for shard(s) $shards; $NEXT"
               echo "shards=$shards" >> "$GITHUB_OUTPUT"
           fi
 
@@ -1546,10 +1569,10 @@ jobs:
   # pressing Re-run.
   ios-sim-nocodegen-unrun-twice:
     name: Shards GitHub never started twice (IOS_CODEGEN=0 simulator)
-    needs: [ios-sim-nocodegen-unrun, ios-sim-nocodegen-suite-retry]
+    needs: [ios-sim-nocodegen-unrun]
     if: ${{ !cancelled() && needs.ios-sim-nocodegen-unrun.outputs.shards != '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 60
     permissions:
       actions: read
     outputs:
@@ -1558,17 +1581,11 @@ jobs:
       - id: unrun
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
-          shards=$(gh api "$jobs?per_page=100" --jq '[.jobs[]
-              | select(.name | test("^Julia test suite, IOS_CODEGEN=0 simulator \\(shard [0-9]+, run again\\)$"))
-              | select(.conclusion == "cancelled" and (.steps | length) == 0)
-              | .name | capture("shard (?<n>[0-9]+)").n | tonumber] | sort')
-          echo "shards never started twice: $shards"
-          if [ "$shards" != "[]" ]; then
-              echo "::warning title=Shards never started twice::GitHub found no runner for shard(s) $shards again; a third and last try"
-              echo "shards=$shards" >> "$GITHUB_OUTPUT"
-          fi
+          EXPECT: ${{ needs.ios-sim-nocodegen-unrun.outputs.shards }}
+          SUFFIX: ', run again'
+          WHAT: never started twice
+          NEXT: a third and last try
+        run: *await-unrun-shards
 
   ios-sim-nocodegen-suite-retry-twice:
     name: "Julia test suite, IOS_CODEGEN=0 simulator (shard ${{ matrix.shard }}, third try)"
