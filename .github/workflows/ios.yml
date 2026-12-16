@@ -429,9 +429,24 @@ jobs:
       # `! -type l` is not a detail: touch follows a symlink, and a dangling
       # one gets its target created as an empty file.  usr/ is full of links
       # pointing outside itself.
+      # The cache is saved after the whole slice build, so usr/ also holds
+      # what julia's own build copied into it from the checkout of that run:
+      # the public headers src/ installs, startup.jl, the man page and
+      # julia-config.jl.  Marked current they would outlive any change to
+      # their sources, and the framework and every embedder built against it
+      # would take an older jloptions.h or julia.h than the library they link.
+      # Removing them has make copy them again from this checkout.
       - name: Mark the restored dependency prefix current
         if: steps.iosdeps.outputs.cache-hit == 'true'
-        run: find build-ios-sim/usr ! -type l -exec touch {} +
+        env:
+          PREFIX: build-ios-sim/usr
+        run: &mark-prefix-current |
+          find "$PREFIX" ! -type l -exec touch {} +
+          if [ -d "$PREFIX/include/julia" ]; then
+            find "$PREFIX/include/julia" -maxdepth 1 -type f -delete
+          fi
+          rm -f "$PREFIX/etc/julia/startup.jl" "$PREFIX/share/man/man1/julia.1" \
+                "$PREFIX/share/julia/julia-config.jl"
 
       # usr/ collects the stdlib install state as well as the dependency
       # prefix: a stamp per stdlib under usr/manifest/vX.Y and a link under
@@ -779,7 +794,9 @@ jobs:
 
       - name: Mark the restored dependency prefix current
         if: steps.iosdeps.outputs.cache-hit == 'true'
-        run: find build-ios-sim/usr ! -type l -exec touch {} +
+        env:
+          PREFIX: build-ios-sim/usr
+        run: *mark-prefix-current
 
       - name: Re-install the stdlibs over the restored prefix
         if: steps.iosdeps.outputs.cache-hit == 'true'
@@ -1656,11 +1673,14 @@ jobs:
           tar -xzf "$RUNNER_TEMP/host-usr.tar.gz"
           ./usr/bin/julia -e 'println("host julia restored: ", VERSION)'
 
-      # See the simulator job for why symlinks are skipped and why the stdlib
-      # install state cannot come out of the cache with the rest of usr/.
+      # See the simulator job for why symlinks are skipped, why julia's own
+      # copies of checked-out files are removed, and why the stdlib install
+      # state cannot come out of the cache with the rest of usr/.
       - name: Mark the restored dependency prefix current
         if: steps.iosdeps.outputs.cache-hit == 'true'
-        run: find build-ios-device/usr ! -type l -exec touch {} +
+        env:
+          PREFIX: build-ios-device/usr
+        run: *mark-prefix-current
 
       - name: Re-install the stdlibs over the restored prefix
         if: steps.iosdeps.outputs.cache-hit == 'true'
