@@ -1584,7 +1584,9 @@ jobs:
   # try, so that an unattended run still reaches the suite without someone
   # pressing Re-run.  This one waits for the second tries to finish: some
   # days GitHub runs about two macOS jobs at a time and drops the rest, and a
-  # try queued while the others run would be dropped as well.
+  # try queued while the others run would be dropped as well.  The third try
+  # then waits as a build's does (see host-build-dropped), until three hours
+  # after GitHub last dropped a second try.
   ios-sim-nocodegen-unrun-twice:
     name: Shards GitHub never started twice (IOS_CODEGEN=0 simulator)
     needs: [ios-sim-nocodegen-unrun, ios-sim-nocodegen-suite-retry]
@@ -1605,10 +1607,34 @@ jobs:
           NEXT: a third and last try
         run: *await-unrun-shards
 
+  ios-sim-nocodegen-shards-wait:
+    name: Wait before the shards' last try (IOS_CODEGEN=0 simulator)
+    needs: ios-sim-nocodegen-unrun-twice
+    if: ${{ !cancelled() && needs.ios-sim-nocodegen-unrun-twice.outputs.shards != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    permissions:
+      actions: read
+    steps:
+      - name: Wait until three hours after the last second try was dropped
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
+          last=$(gh api "$api?per_page=100" | jq '[.jobs[]
+              | select(.name | test("^Julia test suite, IOS_CODEGEN=0 simulator \\(shard [0-9]+, run again\\)$"))
+              | select(.conclusion == "cancelled" and (.steps | length) == 0)
+              | .completed_at | fromdate] | max // 0')
+          left=$(( last + 3 * 3600 - $(date +%s) ))
+          if [ "$left" -gt 0 ]; then
+              echo "waiting $(( left / 60 )) minutes"
+              sleep "$left"
+          fi
+
   ios-sim-nocodegen-suite-retry-twice:
     name: "Julia test suite, IOS_CODEGEN=0 simulator (shard ${{ matrix.shard }}, third try)"
-    needs: [ios-sim-nocodegen-unrun-twice]
-    if: ${{ !cancelled() && needs.ios-sim-nocodegen-unrun-twice.outputs.shards != '' }}
+    needs: [ios-sim-nocodegen-unrun-twice, ios-sim-nocodegen-shards-wait]
+    if: ${{ !cancelled() && needs.ios-sim-nocodegen-unrun-twice.outputs.shards != '' && needs.ios-sim-nocodegen-shards-wait.result == 'success' }}
     runs-on: macos-latest
     timeout-minutes: *ios-timeout
     strategy:
