@@ -115,32 +115,14 @@ jobs:
           # here is a regression in the check rather than a thin environment.
           IOS_CHECKS_REQUIRE_COMPILE: 1
 
-  # Everything in ci-checks.sh that needs macOS and the iOS SDK -- chiefly
-  # expanding sysimage-ios.mk, which cannot parse elsewhere.  Kept a separate
-  # job because it needs no build, and so answers in seconds alongside
-  # host-build rather than after it.
-  #
   # Each macOS job's timeout-minutes sits near its slowest run rather than at
-  # GitHub's 360-minute default, because GitHub appears to hand a free macOS
-  # runner to the queued job with the shorter timeout.  Of ten times it started
-  # some of this workflow's macOS jobs queued together and dropped the others
-  # (see host-build-dropped), it never once dropped a job with a shorter
-  # timeout than one it started: the host build lost to these checks, and the
-  # iOS builds to both.  So: these checks at 10 minutes, the host build at 90
-  # (its slowest was 47), the iOS builds and test-suite shards at 300 (an iOS
-  # slice build with an empty dependency cache takes up to three hours, and the
-  # slowest shard about four).
-  macos-checks:
-    name: macOS-only checks
-    needs: checks
-    runs-on: macos-latest
-    timeout-minutes: &macos-checks-timeout 10
-    steps: &macos-checks-steps
-      - uses: actions/checkout@v4
-      - run: python3 -m pip install --quiet --break-system-packages pyyaml || true
-      - run: xcrun --sdk iphoneos --show-sdk-path
-      - run: contrib/ios/ci-checks.sh --offline
-
+  # GitHub's 360-minute default.  GitHub seemed to hand a free macOS runner to
+  # the queued job with the shorter timeout: of eleven times it started some
+  # of this workflow's macOS jobs queued together and dropped the others (see
+  # host-build-dropped), it dropped a job with the shorter timeout once.  So:
+  # the host build at 90 minutes (its slowest was 47), the iOS builds and
+  # test-suite shards at 300 (an iOS slice build with an empty dependency cache
+  # takes up to three hours, and the slowest shard about four).
   host-build:
     name: macOS host build
     needs: checks
@@ -148,6 +130,17 @@ jobs:
     timeout-minutes: &host-build-timeout 90
     steps: &host-build-steps
       - uses: actions/checkout@v4
+
+      # Everything in ci-checks.sh that needs macOS and the iOS SDK -- chiefly
+      # expanding sysimage-ios.mk, which cannot parse elsewhere.  It needs no
+      # build, so it runs first and answers within a minute.  It was a job of
+      # its own, but that was one more macOS runner to wait for, and GitHub,
+      # short of them, once dropped it three times while this build ran.
+      - name: macOS-only checks
+        run: |
+          python3 -m pip install --quiet --break-system-packages pyyaml || true
+          xcrun --sdk iphoneos --show-sdk-path
+          contrib/ios/ci-checks.sh --offline
 
       - name: Cache dependency downloads
         uses: actions/cache@v4
@@ -2095,57 +2088,3 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: *ios-timeout
     steps: *ios-build-steps
-
-  macos-checks-dropped:
-    name: Builds GitHub never started (macOS-only checks)
-    needs: macos-checks
-    if: ${{ always() && needs.macos-checks.result != 'skipped' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      actions: read
-      checks: read
-    outputs:
-      jobs: ${{ steps.dropped.outputs.jobs }}
-    env:
-      JOBS: '["macOS-only checks"]'
-    steps: *dropped-steps
-
-  macos-checks-again:
-    name: macOS-only checks (run again)
-    needs: macos-checks-dropped
-    if: ${{ !cancelled() && contains(needs.macos-checks-dropped.outputs.jobs, '"macOS-only checks"') }}
-    runs-on: macos-latest
-    timeout-minutes: *macos-checks-timeout
-    steps: *macos-checks-steps
-
-  macos-checks-dropped-again:
-    name: Builds GitHub never started twice (macOS-only checks)
-    needs: macos-checks-again
-    if: ${{ always() && needs.macos-checks-again.result != 'skipped' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      actions: read
-      checks: read
-    outputs:
-      jobs: ${{ steps.dropped.outputs.jobs }}
-    env:
-      JOBS: '["macOS-only checks (run again)"]'
-    steps: *dropped-steps
-
-  macos-checks-wait:
-    name: Wait before the last try (macOS-only checks)
-    needs: macos-checks-dropped-again
-    if: ${{ !cancelled() && contains(needs.macos-checks-dropped-again.outputs.jobs, '"macOS-only checks (run again)"') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 200
-    steps: *wait-steps
-
-  macos-checks-third:
-    name: macOS-only checks (third try)
-    needs: macos-checks-wait
-    if: ${{ !cancelled() && needs.macos-checks-wait.result == 'success' }}
-    runs-on: macos-latest
-    timeout-minutes: *macos-checks-timeout
-    steps: *macos-checks-steps
