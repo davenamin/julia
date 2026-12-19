@@ -126,6 +126,8 @@ jobs:
   host-build:
     name: macOS host build
     needs: checks
+    # A re-run leaves this to host-build-dropped (see there).
+    if: github.run_attempt == '1'
     runs-on: macos-latest
     timeout-minutes: &host-build-timeout 90
     steps: &host-build-steps
@@ -387,6 +389,7 @@ jobs:
     name: iOS simulator build + run
     needs: [host-build-dropped, host-build-dropped-again, host-build-third]
     if: >-
+      github.run_attempt == '1' &&
       (needs.host-build-dropped.outputs.built == 'true' || needs.host-build-dropped-again.outputs.built == 'true' ||
        needs.host-build-third.result == 'success') &&
       !cancelled() &&
@@ -750,6 +753,7 @@ jobs:
     name: iOS simulator build + run (IOS_CODEGEN=0)
     needs: [host-build-dropped, host-build-dropped-again, host-build-third]
     if: >-
+      github.run_attempt == '1' &&
       (needs.host-build-dropped.outputs.built == 'true' || needs.host-build-dropped-again.outputs.built == 'true' ||
        needs.host-build-third.result == 'success') &&
       !cancelled() &&
@@ -1650,7 +1654,7 @@ jobs:
   ios-sim-nocodegen-report:
     name: Julia test suite report (IOS_CODEGEN=0 simulator)
     needs: [ios-sim-nocodegen-dropped, ios-sim-nocodegen-dropped-again, ios-sim-nocodegen-third, ios-sim-nocodegen-suite, ios-sim-nocodegen-suite-retry, ios-sim-nocodegen-suite-retry-twice]
-    if: ${{ !cancelled() && (needs.ios-sim-nocodegen-dropped.outputs.shards || needs.ios-sim-nocodegen-dropped-again.outputs.shards || needs.ios-sim-nocodegen-third.outputs.shards) != '' }}
+    if: ${{ !cancelled() && (needs.ios-sim-nocodegen-dropped.outputs.published == 'true' || (needs.ios-sim-nocodegen-dropped-again.outputs.shards || needs.ios-sim-nocodegen-third.outputs.shards) != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -1689,6 +1693,7 @@ jobs:
     name: iOS device cross-build
     needs: [host-build-dropped, host-build-dropped-again, host-build-third]
     if: >-
+      github.run_attempt == '1' &&
       (needs.host-build-dropped.outputs.built == 'true' || needs.host-build-dropped-again.outputs.built == 'true' ||
        needs.host-build-third.result == 'success') &&
       !cancelled() &&
@@ -1850,10 +1855,27 @@ jobs:
   # list); the jobs after a build need its `-dropped`, `-dropped-again` and
   # `-third` jobs, never a try that may have been dropped, so that
   # `cancelled()` there means a cancelled run.
+  #
+  # Re-run failed jobs runs again every cancelled job and every job after it,
+  # so once a first try has been dropped, a re-run would build again what an
+  # earlier attempt's later try had built.  Run 49939529201's fifth attempt
+  # began with the host build that its fourth had built after two drops,
+  # and with the three iOS builds that had passed after it, and GitHub gave
+  # it a runner for none of them.  So in a re-run no first try runs, and its
+  # `-dropped` job decides in its place: if a try of the build passed in an
+  # earlier attempt of the run and what the jobs after it download is still
+  # kept, the build counts as built (with, for the IOS_CODEGEN=0 build, the
+  # shards that have not yet passed), and otherwise the first try counts as
+  # dropped and the `-again` job builds it.  Re-run all jobs builds
+  # everything afresh, as it says: it also runs the structural checks again,
+  # which Re-run failed jobs keeps.
   host-build-dropped:
     name: Builds GitHub never started (macOS host build)
-    needs: host-build
-    if: ${{ always() && needs.host-build.result != 'skipped' }}
+    needs: [host-build, checks]
+    if: >-
+      always() &&
+      (needs.host-build.result != 'skipped' ||
+       (github.run_attempt != '1' && needs.checks.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -1863,16 +1885,73 @@ jobs:
     outputs:
       # A JSON list of the job names below that GitHub never started.
       jobs: ${{ steps.dropped.outputs.jobs }}
-      # Whether the build itself succeeded, for the jobs after it.
-      built: ${{ needs.host-build.result == 'success' }}
+      # Whether the build itself succeeded (in a re-run, perhaps in an
+      # earlier attempt), for the jobs after it.
+      built: ${{ needs.host-build.result == 'success' || steps.dropped.outputs.reused == 'true' }}
     env:
       JOBS: '["macOS host build"]'
+      FIRST: ${{ needs.host-build.result }}
+      # The build's tries, any of which passing in an earlier attempt lets a
+      # re-run use what it built, as long as GitHub still keeps the artifacts
+      # the jobs after the build download.
+      TRIES: '["macOS host build", "macOS host build (run again)", "macOS host build (third try)"]'
+      KEPT: '["host-usr"]'
     steps: &dropped-steps
       - id: dropped
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          api="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          api="$run/attempts/$GITHUB_RUN_ATTEMPT/jobs"
+          # A re-run, in which the first try did not run (see above).
+          if [ "${FIRST:-}" = skipped ]; then
+              since=$(gh api "$run/attempts/$GITHUB_RUN_ATTEMPT" --jq .run_started_at)
+              kept=$(gh api "$api?per_page=100" | jq --arg since "$since" \
+                  'any(.jobs[]; .name == "structural checks" and .started_at < $since)')
+              passed='[]'
+              for ((k = 1; k < GITHUB_RUN_ATTEMPT; k++)); do
+                  passed=$(gh api "$run/attempts/$k/jobs?per_page=100" | jq -c --argjson p "$passed" \
+                      '$p + [.jobs[] | select(.conclusion == "success") | .name]')
+              done
+              artifacts=$(gh api "$run/artifacts?per_page=100" --jq '[.artifacts[] | select(.expired | not) | {id, name, created_at}]')
+              reused=false
+              if [ "$kept" != true ]; then
+                  echo "Re-run all jobs: building afresh"
+              elif jq -e --argjson tries "$TRIES" 'any(.[]; IN($tries[]))' <<<"$passed" >/dev/null; then
+                  reused=true
+                  for a in $(jq -r '.[]' <<<"$KEPT"); do
+                      if ! jq -e --arg a "$a" 'any(.[]; .name == $a)' <<<"$artifacts" >/dev/null; then
+                          echo "an earlier attempt built this, but its $a artifact has expired"
+                          reused=false
+                      fi
+                  done
+              fi
+              if [ "$reused" = true ] && [ -n "${TESTLIST:-}" ]; then
+                  id=$(jq --arg a "$TESTLIST" '[.[] | select(.name == $a)] | max_by(.created_at) | .id' <<<"$artifacts")
+                  gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/testlist.zip"
+                  all=$(unzip -Z1 "$RUNNER_TEMP/testlist.zip" | sed -n 's|^\(.*/\)\{0,1\}shard-\([0-9][0-9]*\)\.txt$|\2|p' | jq -sc sort)
+                  # A shard that passed keeps its results, which the report
+                  # reads along with this attempt's.
+                  left=$(jq -c --argjson passed "$passed" --argjson artifacts "$artifacts" '[.[] | . as $k
+                      | select((any($passed[]; IN("Julia test suite, IOS_CODEGEN=0 simulator (shard \($k))",
+                                                  "Julia test suite, IOS_CODEGEN=0 simulator (shard \($k), run again)",
+                                                  "Julia test suite, IOS_CODEGEN=0 simulator (shard \($k), third try)"))
+                                and any($artifacts[]; .name == "ios-sim-nocodegen-results-\($k)")) | not)]' <<<"$all")
+                  echo "shards $all, of which still to pass: $left"
+                  if [ "$left" != "[]" ]; then
+                      echo "shards=$left" >> "$GITHUB_OUTPUT"
+                  fi
+              fi
+              if [ "$reused" = true ]; then
+                  echo "::notice title=Build kept::$JOBS passed in an earlier attempt of this run; using what it built"
+                  echo "reused=true" >> "$GITHUB_OUTPUT"
+                  echo "jobs=[]" >> "$GITHUB_OUTPUT"
+              else
+                  echo "no earlier attempt's build to use: building $JOBS in this attempt"
+                  echo "jobs=$JOBS" >> "$GITHUB_OUTPUT"
+              fi
+              exit 0
+          fi
           unstarted=$(gh api "$api?per_page=100" | jq -c --argjson names "$JOBS" '[.jobs[]
               | select(.name as $n | $names | index($n))
               | select(.conclusion == "cancelled" and (.steps | length) == 0)
@@ -1941,8 +2020,16 @@ jobs:
 
   ios-sim-dropped:
     name: Builds GitHub never started (iOS simulator build + run)
-    needs: ios-sim
-    if: ${{ always() && needs.ios-sim.result != 'skipped' }}
+    needs: [ios-sim, host-build-dropped, host-build-dropped-again, host-build-third]
+    if: >-
+      always() &&
+      (needs.ios-sim.result != 'skipped' ||
+       (github.run_attempt != '1' &&
+        (needs.host-build-dropped.outputs.built == 'true' || needs.host-build-dropped-again.outputs.built == 'true' ||
+         needs.host-build-third.result == 'success') &&
+        ((github.event_name == 'workflow_dispatch' && inputs.run_ios_sim) ||
+         (github.event_name == 'pull_request' && contains(github.event.pull_request.title, '[run-ios]')) ||
+         contains(github.event.head_commit.message, '[run-ios]'))))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -1950,9 +2037,12 @@ jobs:
       checks: read
     outputs:
       jobs: ${{ steps.dropped.outputs.jobs }}
-      built: ${{ needs.ios-sim.result == 'success' }}
+      built: ${{ needs.ios-sim.result == 'success' || steps.dropped.outputs.reused == 'true' }}
     env:
       JOBS: '["iOS simulator build + run"]'
+      FIRST: ${{ needs.ios-sim.result }}
+      TRIES: '["iOS simulator build + run", "iOS simulator build + run (run again)", "iOS simulator build + run (third try)"]'
+      KEPT: '[]'
     steps: *dropped-steps
 
   ios-sim-again:
@@ -1997,8 +2087,16 @@ jobs:
 
   ios-sim-nocodegen-dropped:
     name: Builds GitHub never started (iOS simulator build + run, IOS_CODEGEN=0)
-    needs: ios-sim-nocodegen
-    if: ${{ always() && needs.ios-sim-nocodegen.result != 'skipped' }}
+    needs: [ios-sim-nocodegen, host-build-dropped, host-build-dropped-again, host-build-third]
+    if: >-
+      always() &&
+      (needs.ios-sim-nocodegen.result != 'skipped' ||
+       (github.run_attempt != '1' &&
+        (needs.host-build-dropped.outputs.built == 'true' || needs.host-build-dropped-again.outputs.built == 'true' ||
+         needs.host-build-third.result == 'success') &&
+        ((github.event_name == 'workflow_dispatch' && inputs.run_ios_sim) ||
+         (github.event_name == 'pull_request' && contains(github.event.pull_request.title, '[run-ios]')) ||
+         contains(github.event.head_commit.message, '[run-ios]'))))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -2006,10 +2104,17 @@ jobs:
       checks: read
     outputs:
       jobs: ${{ steps.dropped.outputs.jobs }}
-      built: ${{ needs.ios-sim-nocodegen.result == 'success' }}
-      shards: ${{ needs.ios-sim-nocodegen.outputs.shards }}
+      built: ${{ needs.ios-sim-nocodegen.result == 'success' || steps.dropped.outputs.reused == 'true' }}
+      shards: ${{ needs.ios-sim-nocodegen.outputs.shards || steps.dropped.outputs.shards }}
+      # Whether the suite is there for the report to read, even with no
+      # shard left to run.
+      published: ${{ needs.ios-sim-nocodegen.outputs.shards != '' || steps.dropped.outputs.reused == 'true' }}
     env:
       JOBS: '["iOS simulator build + run (IOS_CODEGEN=0)"]'
+      FIRST: ${{ needs.ios-sim-nocodegen.result }}
+      TRIES: '["iOS simulator build + run (IOS_CODEGEN=0)", "iOS simulator build + run (IOS_CODEGEN=0, run again)", "iOS simulator build + run (IOS_CODEGEN=0, third try)"]'
+      KEPT: '["ios-sim-nocodegen-suite", "ios-sim-nocodegen-testlist"]'
+      TESTLIST: ios-sim-nocodegen-testlist
     steps: *dropped-steps
 
   ios-sim-nocodegen-again:
@@ -2061,8 +2166,16 @@ jobs:
 
   ios-build-dropped:
     name: Builds GitHub never started (iOS device cross-build)
-    needs: ios-build
-    if: ${{ always() && needs.ios-build.result != 'skipped' }}
+    needs: [ios-build, host-build-dropped, host-build-dropped-again, host-build-third]
+    if: >-
+      always() &&
+      (needs.ios-build.result != 'skipped' ||
+       (github.run_attempt != '1' &&
+        (needs.host-build-dropped.outputs.built == 'true' || needs.host-build-dropped-again.outputs.built == 'true' ||
+         needs.host-build-third.result == 'success') &&
+        ((github.event_name == 'workflow_dispatch' && inputs.run_ios_build) ||
+         (github.event_name == 'pull_request' && contains(github.event.pull_request.title, '[run-ios]')) ||
+         contains(github.event.head_commit.message, '[run-ios]'))))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -2070,9 +2183,12 @@ jobs:
       checks: read
     outputs:
       jobs: ${{ steps.dropped.outputs.jobs }}
-      built: ${{ needs.ios-build.result == 'success' }}
+      built: ${{ needs.ios-build.result == 'success' || steps.dropped.outputs.reused == 'true' }}
     env:
       JOBS: '["iOS device cross-build"]'
+      FIRST: ${{ needs.ios-build.result }}
+      TRIES: '["iOS device cross-build", "iOS device cross-build (run again)", "iOS device cross-build (third try)"]'
+      KEPT: '[]'
     steps: *dropped-steps
 
   ios-build-again:
