@@ -497,7 +497,11 @@ merge has to look at even if it never builds for iOS:
   starts with a loop, as in `print(io, xs...)`) was evaluated as one: its
   handler was never pushed, and its `:leave` unwound to the caller's
   `catch` with no exception, so the call "threw" `nothing`.  Lowered code
-  has no phi nodes; upstream's interpreter scans the same way.
+  has no phi nodes; upstream's interpreter scans the same way.  It also
+  evaluates the phi nodes that start a `try` body (a loop's, taking a value
+  from the `enter`'s block) and those after a `:leave`, which ends a block:
+  it ran on from either without evaluating them, so the first such phi node
+  was "executed" as a statement and gave itself as its value.
 - A `ccall` thunk (`emit_plt_thunk`, `ccall.cpp`) built for AArch64 Darwin
   marks its call `tail`.  Elsewhere the call is `musttail`, which LLVM
   rejected there (JuliaLang/julia#44107), so the thunk kept a frame of its

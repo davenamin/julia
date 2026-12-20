@@ -761,7 +761,7 @@ static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip,
                 jl_gc_wb_current_task(ct, ct->scope);
                 if (!jl_setjmp(__eh.eh_ctx, 0)) {
                     ct->eh = &__eh;
-                    eval_body(stmts, s, next_ip, toplevel);
+                    eval_body(stmts, s, eval_phi(stmts, s, ns, next_ip), toplevel);
                     jl_unreachable();
                 }
                 JL_GC_POP();
@@ -769,14 +769,17 @@ static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip,
             else {
                 if (!jl_setjmp(__eh.eh_ctx, 0)) {
                     ct->eh = &__eh;
-                    eval_body(stmts, s, next_ip, toplevel);
+                    // In optimized code the `try` body can start with phi nodes (a
+                    // loop's, say) that take a value from the `enter`'s block.
+                    eval_body(stmts, s, eval_phi(stmts, s, ns, next_ip), toplevel);
                     jl_unreachable();
                 }
             }
 
             if (s->continue_at) { // means we reached a :leave expression
                 jl_eh_restore_state_noexcept(ct, &__eh);
-                ip = s->continue_at;
+                // s->ip is still the :leave, whose successor can start with phi nodes
+                ip = eval_phi(stmts, s, ns, s->continue_at);
                 s->continue_at = 0;
                 continue;
             }

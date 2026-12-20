@@ -344,6 +344,26 @@ let script = """
         """
     @test readchomp(`$(Base.julia_cmd()) --compile=min --startup-file=no -e $script`) == "3 neg"
 end
+# an interpreted one whose `try` body starts with a loop's phi nodes
+let script = """
+        using Core: OpaqueClosure
+        @noinline stop_at_5(n) = n == 5 ? error() : true
+        function f()
+            z = 0
+            try
+                while stop_at_5(z)
+                    z += 1
+                end
+            catch
+            end
+            return z
+        end
+        ir = first(only(Base.code_ircode(f, ())))
+        ir.argtypes[1] = Tuple{}
+        print(OpaqueClosure(ir)())
+        """
+    @test readchomp(`$(Base.julia_cmd()) --compile=min --startup-file=no -e $script`) == "5"
+end
 
 # variadic arguments
 let src = code_typed((Int,Int)) do x, y...
