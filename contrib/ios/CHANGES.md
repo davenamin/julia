@@ -490,6 +490,13 @@ merge has to look at even if it never builds for iOS:
   block's PhiC nodes (codegen never did): slot2ssa puts an Upsilon just
   ahead of each `enter` for that value, and a catch block that read it, as
   `catch; error("n==$n")` does, got NULL.
+- The interpreter (`interpreter.c`) runs an optional generator (`if
+  @generated ... else ... end`) on concrete argument types, as compiled
+  code does wherever `may_invoke_generator` allows, rather than always its
+  fallback; if the generator throws, it runs the fallback, as inference
+  does.  The two bodies of one method may differ in what they do, and code
+  compiled into the image ran the generator, so interpreted and compiled
+  calls disagreed.
 - The interpreter (`interpreter.c`) ends a block of phi nodes at an
   EnterNode.  Looking ahead for phi nodes after a jump, it took any
   statement that is not an expression or a jump for a constant, and an
