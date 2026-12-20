@@ -744,7 +744,9 @@ static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip,
                         assert(jl_is_upsilonnode(jl_array_ptr_ref(stmts, upsilon)));
                         s->locals[jl_source_nslots(s->src) + upsilon] = jl_box_ssavalue(catch_ip + 1);
                     }
-                    s->locals[jl_source_nslots(s->src) + catch_ip] = NULL;
+                    // The PhiC keeps its value: an Upsilon just ahead of this `enter`
+                    // has given it the one the catch block sees if nothing in the `try`
+                    // gives it another (codegen does not clear it here either).
                     catch_ip += 1;
                 }
                 // store current top of exception stack for restore in pop_exception.
