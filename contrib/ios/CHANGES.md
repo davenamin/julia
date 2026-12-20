@@ -479,6 +479,14 @@ merge has to look at even if it never builds for iOS:
   pointer of its own: the address of an object made to hold it, which no
   code can have.  `getdict` and `print` look that pointer up like any
   other.  Windows samples are unchanged.
+- The interpreter (`interpreter.c`) finds the PhiC node of an Upsilon node
+  that runs before its `try`.  It learned where each Upsilon stores only on
+  entering the `try`, so an Upsilon that gives the catch block a value from
+  before the `try` dereferenced NULL.  Lowered code has no such nodes, but
+  optimized code does: an opaque closure built from `IRCode`, or an external
+  `AbstractInterpreter`'s code.  Interpreted, any such code with a `try`
+  that reads such a value segfaulted, as it does in stock Julia under
+  `--compile=min`.
 - A `ccall` thunk (`emit_plt_thunk`, `ccall.cpp`) built for AArch64 Darwin
   marks its call `tail`.  Elsewhere the call is `musttail`, which LLVM
   rejected there (JuliaLang/julia#44107), so the thunk kept a frame of its

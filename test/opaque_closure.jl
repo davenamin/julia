@@ -290,6 +290,26 @@ let script = """
         """
     @test readchomp(`$(Base.julia_cmd()) --compile=min --startup-file=no -e $script`) == "42 true"
 end
+# an interpreted one whose `catch` reads a value set before its `try` (an Upsilon node ahead of the `try`)
+let script = """
+        using Core: OpaqueClosure
+        function f(x::Int)
+            y = x
+            try
+                y = y + 1
+                x > 0 && error("e")
+            catch
+                return y
+            end
+            return -y
+        end
+        ir = first(only(Base.code_ircode(f, (Int,))))
+        ir.argtypes[1] = Tuple{}
+        oc = OpaqueClosure(ir)
+        print(oc(1), " ", oc(-5))
+        """
+    @test readchomp(`$(Base.julia_cmd()) --compile=min --startup-file=no -e $script`) == "2 4"
+end
 
 # variadic arguments
 let src = code_typed((Int,Int)) do x, y...
