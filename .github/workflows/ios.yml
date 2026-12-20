@@ -1376,6 +1376,12 @@ jobs:
       # Interpreted, the slowest sets (rounding's BigFloat loops, say) run
       # past an hour without hanging.
       IOS_TEST_TIMEOUT_MINUTES: 150
+      # Test sets that finish, but too close to that limit for it to tell
+      # them from a hang, each with a limit of its own (TEST=MINUTES, space
+      # separated).  Profile has taken 116 to 137 minutes interpreted.  With
+      # room to finish, a timeout of its fails the job, where listing its
+      # timeouts as known would excuse a hang in it too.
+      IOS_TEST_TIMEOUT_FOR: Profile=210
       # No test set starts past this point, and every one still running is
       # cut off by it, so results upload inside the job's timeout.
       IOS_TEST_BUDGET_MINUTES: 270
@@ -1430,6 +1436,8 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
+          limits=()
+          for spec in $IOS_TEST_TIMEOUT_FOR; do limits+=(--timeout-for "$spec"); done
           python3 contrib/ios/ci-testsuite.py run \
               --shard "$SHARD" --shard-file "testsuite/shard-$SHARD.txt" \
               --harness "$PWD/iostests" \
@@ -1439,7 +1447,7 @@ jobs:
               --out-dir "$RUNNER_TEMP/results/shard-$SHARD" \
               --seed "$(cat testsuite/seed)" \
               --jobs "$IOS_TEST_JOBS" \
-              --timeout-minutes "$IOS_TEST_TIMEOUT_MINUTES" \
+              --timeout-minutes "$IOS_TEST_TIMEOUT_MINUTES" "${limits[@]}" \
               --budget-minutes "$IOS_TEST_BUDGET_MINUTES"
 
       - name: Shut down the simulator
