@@ -486,7 +486,10 @@ merge has to look at even if it never builds for iOS:
   optimized code does: an opaque closure built from `IRCode`, or an external
   `AbstractInterpreter`'s code.  Interpreted, any such code with a `try`
   that reads such a value segfaulted, as it does in stock Julia under
-  `--compile=min`.
+  `--compile=min`.  Entering the `try` also no longer clears its catch
+  block's PhiC nodes (codegen never did): slot2ssa puts an Upsilon just
+  ahead of each `enter` for that value, and a catch block that read it, as
+  `catch; error("n==$n")` does, got NULL.
 - The interpreter (`interpreter.c`) ends a block of phi nodes at an
   EnterNode.  Looking ahead for phi nodes after a jump, it took any
   statement that is not an expression or a jump for a constant, and an

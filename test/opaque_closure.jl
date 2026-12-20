@@ -303,12 +303,24 @@ let script = """
             end
             return -y
         end
-        ir = first(only(Base.code_ircode(f, (Int,))))
-        ir.argtypes[1] = Tuple{}
-        oc = OpaqueClosure(ir)
-        print(oc(1), " ", oc(-5))
+        function g(x::Int)
+            y = x
+            try
+                x > 0 && error("e")
+                y = y + 1
+            catch
+                return y
+            end
+            return -y
+        end
+        function oc(f)
+            ir = first(only(Base.code_ircode(f, (Int,))))
+            ir.argtypes[1] = Tuple{}
+            return OpaqueClosure(ir)
+        end
+        print(oc(f)(1), " ", oc(f)(-5), " ", oc(g)(1), " ", oc(g)(-5))
         """
-    @test readchomp(`$(Base.julia_cmd()) --compile=min --startup-file=no -e $script`) == "2 4"
+    @test readchomp(`$(Base.julia_cmd()) --compile=min --startup-file=no -e $script`) == "2 4 1 4"
 end
 # an interpreted one whose `try` is entered just before the phi nodes of a loop
 let script = """
