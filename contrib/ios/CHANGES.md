@@ -455,6 +455,20 @@ merge has to look at even if it never builds for iOS:
   calls, having inferred them, but interpreted code makes every call through
   dispatch.  An interpreted loop over a long tuple was quadratic: `core`'s
   `vcat` of 2·10⁶ splatted arguments took hours, and takes 15 seconds.
+- The sampling profiler records interpreted frames (`stackwalk.c`,
+  `signals-unix.c`, `signals-mach.c`, and `Profile`).  It unwound a stopped
+  thread with no GC frame chain, the only place an interpreted frame is
+  found, so a profile of interpreted code showed only the interpreter's own
+  C frames: on iOS, every function not in the sysimage.  A sample now reads
+  the chain of the task the thread runs, if the thread is on that task's
+  stack, as an error backtrace reads its own.  Samples are unrooted and
+  read long after, so a frame keeps its code only if that code lasts the
+  session: a method's specialization, or a code instance cached for one.  It
+  records top-level code, an opaque closure's code and modules as `nothing`.
+  `Profile.fetch` gives each interpreted frame and statement an instruction
+  pointer of its own: the address of an object made to hold it, which no
+  code can have.  `getdict` and `print` look that pointer up like any
+  other.  Windows samples are unchanged.
 - A `ccall` thunk (`emit_plt_thunk`, `ccall.cpp`) built for AArch64 Darwin
   marks its call `tail`.  Elsewhere the call is `musttail`, which LLVM
   rejected there (JuliaLang/julia#44107), so the thunk kept a frame of its

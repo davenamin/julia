@@ -235,6 +235,39 @@ end
     @test getline(values(fdictc)) == getline(values(fdict0)) + 2
 end
 
+# Both profilers name the frames of interpreted code in their samples.
+module ProfileInterpreted
+Base.Experimental.@compiler_options compile=min
+function spin_interpreted(t)
+    tend = time_ns() + 1e9 * t
+    s = zero(UInt)
+    while time_ns() < tend
+        for i in 1:1000
+            s = s ⊻ (UInt(i) + (s << 1))
+        end
+    end
+    return s
+end
+end
+@testset "Interpreted frames" begin
+    interpreted(sfs) = any(sf -> sf.func === :spin_interpreted && sf.line > 0, sfs)
+    for walltime in (false, true)
+        Profile.clear()
+        for _ in 1:5
+            walltime ? @profile_walltime(ProfileInterpreted.spin_interpreted(0.5)) :
+                       @profile(ProfileInterpreted.spin_interpreted(0.5))
+            any(interpreted, values(Profile.getdict(Profile.fetch()))) && break
+        end
+        data = Profile.fetch()
+        @test !(Profile.BT_NON_PTR_ENTRY in data)
+        @test any(interpreted, values(Profile.getdict(data)))
+        @test any(interpreted, values(Profile.getdict(Profile.fetch(include_meta = false))))
+        str = sprint(Profile.print, context = :displaysize => (1000, 1000))
+        @test occursin("spin_interpreted(t::Float64)", str)
+    end
+    Profile.clear()
+end
+
 import InteractiveUtils
 
 @generated function compile_takes_1_second(x)
