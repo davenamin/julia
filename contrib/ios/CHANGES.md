@@ -487,6 +487,14 @@ merge has to look at even if it never builds for iOS:
   `AbstractInterpreter`'s code.  Interpreted, any such code with a `try`
   that reads such a value segfaulted, as it does in stock Julia under
   `--compile=min`.
+- The interpreter (`interpreter.c`) ends a block of phi nodes at an
+  EnterNode.  Looking ahead for phi nodes after a jump, it took any
+  statement that is not an expression or a jump for a constant, and an
+  EnterNode followed by phi nodes (in optimized code, a `try` whose body
+  starts with a loop, as in `print(io, xs...)`) was evaluated as one: its
+  handler was never pushed, and its `:leave` unwound to the caller's
+  `catch` with no exception, so the call "threw" `nothing`.  Lowered code
+  has no phi nodes; upstream's interpreter scans the same way.
 - A `ccall` thunk (`emit_plt_thunk`, `ccall.cpp`) built for AArch64 Darwin
   marks its call `tail`.  Elsewhere the call is `musttail`, which LLVM
   rejected there (JuliaLang/julia#44107), so the thunk kept a frame of its

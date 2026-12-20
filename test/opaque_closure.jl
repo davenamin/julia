@@ -310,6 +310,28 @@ let script = """
         """
     @test readchomp(`$(Base.julia_cmd()) --compile=min --startup-file=no -e $script`) == "2 4"
 end
+# an interpreted one whose `try` is entered just before the phi nodes of a loop
+let script = """
+        using Core: OpaqueClosure
+        @noinline addto!(r, x) = (x < 0 && error("neg"); r[] += x; nothing)
+        function f(r, xs...)
+            nothing
+            try
+                for i in 1:nfields(xs)
+                    addto!(r, xs[i])
+                end
+            finally
+                nothing
+            end
+            return r[]
+        end
+        ir = first(only(Base.code_ircode(f, (Base.RefValue{Int}, Int, Int))))
+        ir.argtypes[1] = Tuple{}
+        oc = OpaqueClosure(ir; isva=true)
+        print(oc(Ref(0), 1, 2), " ", try oc(Ref(0), 1, -2) catch e; e.msg end)
+        """
+    @test readchomp(`$(Base.julia_cmd()) --compile=min --startup-file=no -e $script`) == "3 neg"
+end
 
 # variadic arguments
 let src = code_typed((Int,Int)) do x, y...
