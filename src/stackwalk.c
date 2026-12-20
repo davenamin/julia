@@ -210,6 +210,133 @@ NOINLINE size_t rec_backtrace_ctx(jl_bt_element_t *bt_data, size_t maxsize,
     return bt_size;
 }
 
+#if !defined(_OS_WINDOWS_) && !defined(JL_DISABLE_LIBUNWIND)
+// The profiler samples a thread it has stopped by unwinding the stack the
+// thread stopped on, and reads the thread's interpreted frames from the GC
+// frame chain of the task the thread runs, as an error backtrace reads its
+// own.  That chain is the stack's only while the thread is on the task's
+// stack: not while it switches tasks, nor while it runs a handler on a
+// signal stack, and the sample then has no interpreted frames, as before.
+// `ptls2` is the thread running `t`, or NULL for a task that no thread runs
+// (unwound from the context it saved).
+static jl_gcframe_t *jl_profile_task_gcstack(jl_ptls_t ptls2, jl_task_t *t, uintptr_t sp) JL_NOTSAFEPOINT
+{
+    if (t == NULL || !t->ctx.started || (ptls2 && ptls2->previous_task))
+        return NULL;
+    uintptr_t lo, hi;
+    if (t->ctx.copy_stack) {
+        if (ptls2 == NULL)
+            return NULL;
+        hi = (uintptr_t)ptls2->stackbase;
+        lo = hi - ptls2->stacksize;
+    }
+    else if (t->ctx.stkbuf) {
+        lo = (uintptr_t)t->ctx.stkbuf;
+        hi = lo + t->ctx.bufsz;
+    }
+    else {
+        return NULL;
+    }
+    return lo <= sp && sp < hi ? t->gcstack : NULL;
+}
+
+// The statement recorded for an interpreted frame whose code is known only
+// by its method instance.
+#define JL_BT_INTERP_NO_STMT (UINTPTR_MAX >> 10)
+
+// Code an interpreted frame can name in a profile: nothing roots a sample,
+// and samples are read long after they are taken, so only code that lasts
+// as long as the session.  That is a method's specialization, and a code
+// instance cached for one; a code instance the cache does not hold is
+// named by its specialization, with no statement.  Anything else (top-level
+// code, an opaque closure's) is recorded as `nothing`.
+static jl_value_t *jl_bt_lasting_code(jl_value_t *code, uintptr_t *stmt) JL_NOTSAFEPOINT
+{
+    jl_value_t *def = code;
+    if (jl_is_code_instance(code)) {
+        def = ((jl_code_instance_t*)code)->def;
+        if (jl_is_abioverride(def))
+            def = (jl_value_t*)((jl_abi_override_t*)def)->def;
+    }
+    if (!jl_is_method_instance(def))
+        return jl_nothing;
+    jl_method_instance_t *mi = (jl_method_instance_t*)def;
+    if (!jl_is_method(mi->def.value) || mi->def.method->is_for_opaque_closure)
+        return jl_nothing;
+    if (code != def) {
+        jl_code_instance_t *ci = jl_atomic_load_relaxed(&mi->cache);
+        for (int i = 0; ci != NULL && ci != (jl_code_instance_t*)code && i < 1000; i++)
+            ci = jl_atomic_load_relaxed(&ci->next);
+        if (ci != (jl_code_instance_t*)code) {
+            *stmt = JL_BT_INTERP_NO_STMT;
+            return def;
+        }
+    }
+    return code;
+}
+
+// Keep in the interpreted frames of a sample only what lasts (see above),
+// and return the length of the sample: an entry that cannot be read ends it.
+static size_t jl_bt_keep_lasting(jl_bt_element_t *bt_data, size_t bt_size) JL_NOTSAFEPOINT
+{
+    volatile size_t n = 0;
+    jl_jmp_buf *old_buf = jl_get_safe_restore();
+    jl_jmp_buf buf;
+    jl_set_safe_restore(&buf);
+    if (!jl_setjmp(buf, 0)) {
+        while (n < bt_size) {
+            jl_bt_element_t *bt_entry = bt_data + n;
+            if (!jl_bt_is_native(bt_entry)) {
+                size_t nj = jl_bt_num_jlvals(bt_entry);
+                uintptr_t stmt = jl_bt_entry_header(bt_entry);
+                jl_value_t *code = jl_nothing;
+                if (jl_bt_entry_tag(bt_entry) == JL_BT_INTERP_FRAME_TAG && nj > 0)
+                    code = jl_bt_lasting_code(jl_bt_entry_jlvalue(bt_entry, 0), &stmt);
+                bt_entry[1].uintptr = (bt_entry[1].uintptr & 0x3ff) | (stmt << 10);
+                for (size_t j = 0; j < nj; j++)
+                    bt_entry[2 + j].jlvalue = j == 0 ? code : jl_nothing;
+            }
+            n += jl_bt_entry_size(bt_entry);
+        }
+    }
+    jl_set_safe_restore(old_buf);
+    return n < bt_size ? n : bt_size;
+}
+#endif
+
+// Record a profile sample of task `t`, stopped at `context` (on thread
+// `ptls2`, if one runs it): as rec_backtrace_ctx, with the task's
+// interpreted frames where they can be found.  `dwarf` unwinds by DWARF
+// unwind info only (with LLVM's libunwind).
+NOINLINE size_t rec_backtrace_ctx_task(jl_bt_element_t *bt_data, size_t maxsize,
+                                       bt_context_t *context, jl_ptls_t ptls2,
+                                       jl_task_t *t, int dwarf) JL_NOTSAFEPOINT
+{
+    bt_cursor_t cursor;
+#ifdef LLVMLIBUNWIND
+    if (dwarf ? unw_init_local_dwarf(&cursor, context) != UNW_ESUCCESS : !jl_unw_init(&cursor, context, 1))
+        return 0;
+#else
+    (void)dwarf;
+    if (!jl_unw_init(&cursor, context, 1))
+        return 0;
+#endif
+    jl_gcframe_t *pgcstack = NULL;
+#if !defined(_OS_WINDOWS_) && !defined(JL_DISABLE_LIBUNWIND)
+    unw_word_t sp;
+    if (unw_get_reg(&cursor, UNW_REG_SP, &sp) == 0)
+        pgcstack = jl_profile_task_gcstack(ptls2, t, (uintptr_t)sp);
+#else
+    (void)ptls2; (void)t;
+#endif
+    size_t bt_size = 0;
+    jl_unw_stepn(&cursor, bt_data, &bt_size, NULL, maxsize, 0, &pgcstack, 1);
+#if !defined(_OS_WINDOWS_) && !defined(JL_DISABLE_LIBUNWIND)
+    bt_size = jl_bt_keep_lasting(bt_data, bt_size);
+#endif
+    return bt_size;
+}
+
 // Record backtrace into buffer `bt_data`, using a maximum of `maxsize`
 // elements, and returning the number of elements written.
 //
@@ -1599,6 +1726,7 @@ JL_DLLEXPORT jl_record_backtrace_result_t jl_record_backtrace(jl_task_t *t, jl_b
     }
     bt_context_t *context = NULL;
     bt_context_t c;
+    jl_ptls_t running_ptls = NULL; // the thread that runs `t`, if it is stopped in it
     int16_t old;
     for (old = -1; !jl_atomic_cmpswap(&t->tid, &old, tid) && old != tid; old = -1) {
         // if this task is already running somewhere, we need to stop the thread it is running on and query its state
@@ -1613,6 +1741,7 @@ JL_DLLEXPORT jl_record_backtrace_result_t jl_record_backtrace(jl_task_t *t, jl_b
                 (ptls2->previous_task == NULL && jl_atomic_load_relaxed(&ptls2->current_task) == t)) { // this case should be always accurate
                 // use the thread context for the unwind state
                 context = &c;
+                running_ptls = ptls2;
             }
             break;
         }
@@ -1640,7 +1769,9 @@ JL_DLLEXPORT jl_record_backtrace_result_t jl_record_backtrace(jl_task_t *t, jl_b
     }
     size_t bt_size = 0;
     if (context) {
-        bt_size = rec_backtrace_ctx(bt_data, max_bt_size, context, all_tasks_profiler ? NULL : t->gcstack);
+        bt_size = all_tasks_profiler ?
+            rec_backtrace_ctx_task(bt_data, max_bt_size, context, running_ptls, t, 0) :
+            rec_backtrace_ctx(bt_data, max_bt_size, context, t->gcstack);
     }
     if (old == -1)
         jl_atomic_store_relaxed(&t->tid, old);

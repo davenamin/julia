@@ -46,7 +46,82 @@ const nmeta = 4 # number of metadata fields per block (threadid, taskid, cpu_cyc
 const slash = Sys.iswindows() ? "\\" : "/"
 
 # deprecated functions: use `getdict` instead
-lookup(ip::UInt) = lookup(convert(Ptr{Cvoid}, ip))
+lookup(ip::UInt) = lookup_ip(ip)
+
+# Interpreted frames.  The profiler records one as an extended backtrace entry
+# (see `src/julia_internal.h`) that names the code the frame runs and the
+# statement it is at.  `fetch` gives each such frame an instruction pointer of
+# its own: the address of an object made to hold the frame, which no code can
+# have.
+const BT_NON_PTR_ENTRY = typemax(UInt)
+const BT_INTERP_FRAME_TAG = 1
+const BT_INTERP_NO_STMT = typemax(UInt) >> 10 # code known only by its method instance
+const interp_frames_lock = ReentrantLock()
+const interp_ips = Dict{Tuple{UInt,UInt},UInt}()                     # (code, stmt) => ip
+const interp_frames = Dict{UInt,Base.RefValue{Base.InterpreterIP}}() # ip => frame
+
+function interp_ip(code::UInt, stmt::UInt)
+    return get!(interp_ips, (code, stmt)) do
+        # the profiler records only code that lives as long as the session
+        frame = Ref(Base.InterpreterIP(unsafe_pointer_to_objref(Ptr{Cvoid}(code)), stmt, nothing))
+        ip = UInt(pointer_from_objref(frame))
+        interp_frames[ip] = frame
+        ip
+    end
+end
+
+# replace each extended entry in `data` by an instruction pointer, in place
+function interp_ips!(data::Vector{UInt})
+    BT_NON_PTR_ENTRY in data || return data
+    j = 0
+    i = 1
+    n = length(data)
+    @lock interp_frames_lock while i <= n
+        x = data[i]
+        # no metadata field is ever BT_NON_PTR_ENTRY
+        if x == BT_NON_PTR_ENTRY && i < n
+            desc = data[i + 1]
+            nj = Int(desc & 0x7)
+            nu = Int((desc >> 3) & 0x7)
+            tag = (desc >> 6) & 0xf
+            if tag == BT_INTERP_FRAME_TAG && nj >= 1 && i + 2 <= n
+                data[j += 1] = interp_ip(data[i + 2], desc >> 10)
+            end
+            i += 2 + nj + nu
+        else
+            data[j += 1] = x
+            i += 1
+        end
+    end
+    return resize!(data, j)
+end
+
+function lookup_ip(ip::UInt)
+    frame = @lock interp_frames_lock get(interp_frames, ip, nothing)
+    frame === nothing && return lookup(convert(Ptr{Cvoid}, ip))
+    # as a native frame, by its instruction pointer
+    return StackFrame[StackFrame(sf.func, sf.file, sf.line, sf.linfo, sf.from_c, sf.inlined, ip)
+                      for sf in lookup_interp(frame[])]
+end
+
+function lookup_interp(ip::Base.InterpreterIP)
+    if ip.stmt != BT_INTERP_NO_STMT
+        try
+            return lookup(ip)
+        catch
+        end
+    end
+    # the method, at the line it is defined on
+    mi = ip.code
+    if mi isa Core.CodeInstance
+        mi = mi.def
+        mi isa Core.ABIOverride && (mi = mi.def)
+    end
+    if mi isa Core.MethodInstance && (m = mi.def) isa Method
+        return [StackFrame(m.name, m.file, m.line, mi, false, false, 0)]
+    end
+    return [StackFrame(StackTraces.top_level_scope_sym, StackTraces.empty_sym, 0, nothing, false, false, 0)]
+end
 
 """
     @profile
@@ -486,7 +561,7 @@ function getdict!(dict::LineInfoDict, data::Vector{UInt})
 end
 
 function _lookup_corrected(ip::UInt)
-    st = lookup(convert(Ptr{Cvoid}, ip))
+    st = lookup_ip(ip)
     # To correct line numbers for moving code, put it in the form expected by
     # Base.update_stackframes_callback[]
     stn = map(x->(x, 1), st)
@@ -696,6 +771,7 @@ function fetch(;include_meta = true, limitwarn = true)
     end
     data = Vector{UInt}(undef, len)
     GC.@preserve data unsafe_copyto!(pointer(data), get_data_pointer(), len)
+    interp_ips!(data)
     if include_meta || isempty(data)
         return data
     end

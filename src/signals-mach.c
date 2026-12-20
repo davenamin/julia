@@ -769,6 +769,8 @@ void jl_profile_thread_mach(int tid)
     if (!valid_thread)
         return;
     if (profile_running) {
+        jl_ptls_t ptls = jl_atomic_load_relaxed(&jl_all_tls_states)[tid];
+        jl_task_t *task = jl_atomic_load_relaxed(&ptls->current_task);
 #ifdef LLVMLIBUNWIND
         /*
             *  Unfortunately compact unwind info is incorrectly generated for quite a number of
@@ -789,10 +791,10 @@ void jl_profile_thread_mach(int tid)
 
         if (forceDwarf == 0) {
             // Save the backtrace
-            profile_bt_size_cur += rec_backtrace_ctx((jl_bt_element_t*)profile_bt_data_prof + profile_bt_size_cur, profile_bt_size_max - profile_bt_size_cur - 1, uc, NULL);
+            profile_bt_size_cur += rec_backtrace_ctx_task((jl_bt_element_t*)profile_bt_data_prof + profile_bt_size_cur, profile_bt_size_max - profile_bt_size_cur - 1, uc, ptls, task, 0);
         }
         else if (forceDwarf == 1) {
-            profile_bt_size_cur += rec_backtrace_ctx_dwarf((jl_bt_element_t*)profile_bt_data_prof + profile_bt_size_cur, profile_bt_size_max - profile_bt_size_cur - 1, uc, NULL);
+            profile_bt_size_cur += rec_backtrace_ctx_task((jl_bt_element_t*)profile_bt_data_prof + profile_bt_size_cur, profile_bt_size_max - profile_bt_size_cur - 1, uc, ptls, task, 1);
         }
         else if (forceDwarf == -1) {
             jl_safe_printf("WARNING: profiler attempt to access an invalid memory location\n");
@@ -800,10 +802,8 @@ void jl_profile_thread_mach(int tid)
 
         forceDwarf = -2;
 #else
-        profile_bt_size_cur += rec_backtrace_ctx((jl_bt_element_t*)profile_bt_data_prof + profile_bt_size_cur, profile_bt_size_max - profile_bt_size_cur - 1, uc, NULL);
+        profile_bt_size_cur += rec_backtrace_ctx_task((jl_bt_element_t*)profile_bt_data_prof + profile_bt_size_cur, profile_bt_size_max - profile_bt_size_cur - 1, uc, ptls, task, 0);
 #endif
-        jl_ptls_t ptls = jl_atomic_load_relaxed(&jl_all_tls_states)[tid];
-
         // store threadid but add 1 as 0 is preserved to indicate end of block
         profile_bt_data_prof[profile_bt_size_cur++].uintptr = ptls->tid + 1;
 

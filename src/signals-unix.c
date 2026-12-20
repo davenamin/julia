@@ -1007,18 +1007,19 @@ static void do_profile(void)
         jl_jmp_buf *old_buf = jl_get_safe_restore();
         jl_jmp_buf buf;
 
+        jl_ptls_t ptls2 = jl_atomic_load_relaxed(&jl_all_tls_states)[tid];
+
         jl_set_safe_restore(&buf);
         if (jl_setjmp(buf, 0)) {
             jl_safe_printf("WARNING: profiler attempt to access an invalid memory location\n");
         }
         else {
             // Get backtrace data
-            profile_bt_size_cur += rec_backtrace_ctx((jl_bt_element_t*)profile_bt_data_prof + profile_bt_size_cur,
-                    profile_bt_size_max - profile_bt_size_cur - 1, &signal_context, NULL);
+            profile_bt_size_cur += rec_backtrace_ctx_task((jl_bt_element_t*)profile_bt_data_prof + profile_bt_size_cur,
+                    profile_bt_size_max - profile_bt_size_cur - 1, &signal_context,
+                    ptls2, jl_atomic_load_relaxed(&ptls2->current_task), 0);
         }
         jl_set_safe_restore(old_buf);
-
-        jl_ptls_t ptls2 = jl_atomic_load_relaxed(&jl_all_tls_states)[tid];
 
         // store threadid but add 1 as 0 is preserved to indicate end of block
         profile_bt_data_prof[profile_bt_size_cur++].uintptr = ptls2->tid + 1;
