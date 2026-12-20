@@ -559,9 +559,11 @@ static size_t eval_phi(jl_array_t *stmts, interpreter_state *s, size_t ns, size_
     for (ip = to; ip < ns; ip++) {
         jl_value_t *e = jl_array_ptr_ref(stmts, ip);
         if (!jl_is_phinode(e)) {
+            // An EnterNode is no constant: evaluated here, its handler would never be
+            // pushed (and its :leave would unwind to an outer one).
             if (jl_is_expr(e) || jl_is_returnnode(e) || jl_is_gotoifnot(e) ||
                 jl_is_gotonode(e) || jl_is_phicnode(e) || jl_is_upsilonnode(e) ||
-                jl_is_ssavalue(e)) {
+                jl_is_enternode(e) || jl_is_ssavalue(e)) {
                 break;
             }
             // Everything else is allowed in the phi-block for implementation
