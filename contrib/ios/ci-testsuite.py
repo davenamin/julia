@@ -653,6 +653,15 @@ def cmd_run(a):
     start = time.monotonic()
     deadline = start + a.budget_minutes * 60
     per_test = a.timeout_minutes * 60
+    limits = {}
+    for spec in a.timeout_for:
+        test, sep, minutes = spec.rpartition("=")
+        try:
+            limits[test] = float(minutes) * 60
+        except ValueError:
+            sep = ""
+        if not sep or not test:
+            die("--timeout-for %r: want TEST=MINUTES" % spec)
     min_start = 5 * 60
     queue = list(tests)
     results = []
@@ -661,6 +670,8 @@ def cmd_run(a):
     log("shard %s: %d tests, %d at a time, %s per test, %s budget, seed %s"
         % (a.shard, len(tests), a.jobs, span(per_test), span(a.budget_minutes * 60),
            a.seed or "random"))
+    for test in sorted(set(limits) & set(tests)):
+        log("shard %s: %s gets %s" % (a.shard, test, span(limits[test])))
 
     def record(r):
         with lock:
@@ -703,7 +714,7 @@ def cmd_run(a):
                                    % span(a.budget_minutes * 60)))
                 continue
             try:
-                r = run_one(a, test, min(per_test, remaining), logdir)
+                r = run_one(a, test, min(limits.get(test, per_test), remaining), logdir)
             except Exception as e:  # a harness bug must still leave a result
                 r = dict(test=test, status="crash", shard=a.shard, seconds=0.0, rc=None,
                          passes=0, fails=0, errors=0, broken=0,
@@ -923,6 +934,8 @@ def main():
     p.add_argument("--seed", default="")
     p.add_argument("--jobs", type=int, default=2)
     p.add_argument("--timeout-minutes", type=float, default=60)
+    p.add_argument("--timeout-for", action="append", default=[], metavar="TEST=MINUTES",
+                   help="the time limit for one test set, in place of --timeout-minutes")
     p.add_argument("--budget-minutes", type=float, default=330)
     p.add_argument("--tmp-root", default="/tmp/ios-tests",
                    help="short directory under which each process gets its own TMPDIR")
