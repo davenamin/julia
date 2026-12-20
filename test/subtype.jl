@@ -2829,3 +2829,18 @@ end
     @test typeintersect(Tuple{Tuple{T},T} where T, Tuple{Vararg{T}} where T>:Int64) === Union{}
     @test typeintersect(Tuple{Tuple{T},T,Any} where T, Tuple{S,S,U} where S where U) === Union{}
 end
+
+# every tuple type is a `Tuple`, however long and whatever its free variables
+let T = TypeVar(:T), N = TypeVar(:N)
+    @test NTuple{10^5,Int} <: Tuple
+    @test isa(ntuple(identity, 10^5), Tuple)
+    @test Tuple{} <: Tuple
+    @test Tuple{Int,Vararg{String}} <: Tuple
+    @test Tuple{T} <: Tuple
+    @test Tuple{Vararg{T,N}} <: Tuple
+    @test Tuple{Vector{T},T} <: Tuple
+    @test (Tuple{Vararg{T}} where T) <: Tuple
+    @test Union{Tuple{Int},Tuple{}} <: Tuple
+    @test !(Union{Int,Tuple} <: Tuple)
+    @test !(Tuple <: Tuple{Int,Vararg})
+end
