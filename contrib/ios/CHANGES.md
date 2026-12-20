@@ -455,6 +455,16 @@ merge has to look at even if it never builds for iOS:
   calls, having inferred them, but interpreted code makes every call through
   dispatch.  An interpreted loop over a long tuple was quadratic: `core`'s
   `vcat` of 2·10⁶ splatted arguments took hours, and takes 15 seconds.
+- `Base.uncompressed_ir` (`base/runtime_internals.jl`) returns a copy of a
+  method's source when the source is an uncompressed `CodeInfo`, and an
+  opaque closure's `CodeInfo` (`get_oc_code_rt`, `base/reflection.jl`) is
+  taken through it.  Once the interpreter has run a method it keeps the
+  uncompressed `CodeInfo` as the method's source (`interpreter.c`), and
+  `uncompressed_ir` handed out that object: `code_lowered(f, types;
+  debuginfo=:none)` then cleared the method's own line table, and the
+  interpreter went on reporting the method's errors and frames with no
+  lines.  Two of `Compiler/inference`'s `f24852` checks failed on it.
+  Stock Julia does the same under `--compile=min`.
 - A `ccall` thunk (`emit_plt_thunk`, `ccall.cpp`) built for AArch64 Darwin
   marks its call `tail`.  Elsewhere the call is `musttail`, which LLVM
   rejected there (JuliaLang/julia#44107), so the thunk kept a frame of its

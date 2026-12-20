@@ -388,7 +388,7 @@ function get_oc_code_rt(passed_interp, oc::Core.OpaqueClosure, types, optimize::
                 end
                 error("inference not successful")
             else
-                code = _uncompressed_ir(m)
+                code = uncompressed_ir(m)
                 return Pair{CodeInfo, Any}(code, typeof(oc).parameters[2])
             end
         else

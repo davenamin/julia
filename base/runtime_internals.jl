@@ -1890,8 +1890,17 @@ function length(mt::Core.MethodTable)
 end
 isempty(mt::Core.MethodTable) = (mt.defs === nothing)
 
-uncompressed_ir(m::Method) = isdefined(m, :source) ? _uncompressed_ir(m) :
-                             isdefined(m, :generator) ? error("Method is @generated; try `code_lowered` instead.") :
-                             error("Code for this Method is not available.")
+# A copy the caller may edit.  Once the interpreter has run a method it keeps
+# the uncompressed CodeInfo as the method's source, and `_uncompressed_ir`
+# returns that object itself; editing it (as `code_lowered(...;
+# debuginfo=:none)` does) would change the method.
+function uncompressed_ir(m::Method)
+    if isdefined(m, :source)
+        s = m.source
+        return s isa CodeInfo ? copy(s) : _uncompressed_ir(m)
+    end
+    isdefined(m, :generator) && error("Method is @generated; try `code_lowered` instead.")
+    error("Code for this Method is not available.")
+end
 
 has_image_globalref(m::Method) = ccall(:jl_ir_flag_has_image_globalref, Bool, (Any,), m.source)

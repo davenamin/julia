@@ -1430,3 +1430,25 @@ end
 using .X1ConstConflict, .X2ConstConflict
 
 @test_throws ErrorException which(@__MODULE__, :xconstconflict)
+
+# `uncompressed_ir` hands out a copy even once the interpreter keeps a method's
+# uncompressed source, so editing the result (as `code_lowered` with
+# `debuginfo=:none` does) leaves the method as it was
+module UncompressedIRInterp
+Base.Experimental.@compiler_options compile=min infer=false
+function f(x)
+    y = x + 1
+    return y
+end
+end
+let m = which(UncompressedIRInterp.f, (Int,))
+    @test UncompressedIRInterp.f(1) == 2
+    @test Base.uncompressed_ir(m) !== m.source
+    nslots = length(Base.uncompressed_ir(m).slotnames)
+    push!(Base.uncompressed_ir(m).slotnames, :extra)
+    @test length(Base.uncompressed_ir(m).slotnames) == nslots
+    di = Base.uncompressed_ir(m).debuginfo
+    code_lowered(UncompressedIRInterp.f, (Int,); debuginfo=:none)
+    @test Base.uncompressed_ir(m).debuginfo == di
+    @test UncompressedIRInterp.f(1) == 2
+end
