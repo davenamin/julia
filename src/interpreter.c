@@ -653,6 +653,23 @@ static size_t eval_phi(jl_array_t *stmts, interpreter_state *s, size_t ns, size_
     return ip;
 }
 
+// The PhiC node an Upsilon node at `ip` (0-based) gives a value to.
+static jl_value_t *upsilon_phic(jl_array_t *stmts, size_t ns, size_t ip)
+{
+    for (size_t i = 0; i < ns; i++) {
+        jl_value_t *phicnode = jl_array_ptr_ref(stmts, i);
+        if (!jl_is_phicnode(phicnode))
+            continue;
+        jl_array_t *values = (jl_array_t*)jl_fieldref_noalloc(phicnode, 0);
+        for (size_t j = 0; j < jl_array_nrows(values); j++) {
+            jl_value_t *val = jl_array_ptr_ref(values, j);
+            if (jl_is_ssavalue(val) && (size_t)((jl_ssavalue_t*)val)->id - 1 == ip)
+                return jl_box_ssavalue(i + 1);
+        }
+    }
+    jl_error("Internal Error: an Upsilon node with no PhiC node");
+}
+
 static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip, int toplevel)
 {
     jl_handler_t __eh;
@@ -687,6 +704,13 @@ static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip,
             if (val)
                 val = eval_value(val, s);
             jl_value_t *phic = s->locals[jl_source_nslots(s->src) + ip];
+            if (phic == NULL) {
+                // An Upsilon that runs before the `try` whose catch block holds its
+                // PhiC (one giving the PhiC its value from before the `try`) is not
+                // yet in the map the EnterNode makes: find its PhiC now.
+                phic = upsilon_phic(stmts, ns, ip);
+                s->locals[jl_source_nslots(s->src) + ip] = phic;
+            }
             assert(jl_is_ssavalue(phic));
             ssize_t id = ((jl_ssavalue_t*)phic)->id - 1;
             s->locals[jl_source_nslots(s->src) + id] = val;

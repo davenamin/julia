@@ -247,8 +247,8 @@ opaque_closure	test/opaque_closure.jl:77	interpreter	an opaque closure's return 
 opaque_closure	test/opaque_closure.jl:78	interpreter	an opaque closure's return type is narrowed to the one inference finds when it is compiled; interpreted, nothing infers it, so the type keeps its declared bound (stock --compile=min agrees)
 opaque_closure	test/opaque_closure.jl:141	interpreter	an opaque closure's return type is narrowed to the one inference finds when it is compiled; interpreted, nothing infers it, so the type keeps its declared bound (stock --compile=min agrees)
 opaque_closure	test/opaque_closure.jl:148	interpreter	an opaque closure's return type is narrowed to the one inference finds when it is compiled; interpreted, nothing infers it, so the type keeps its declared bound (stock --compile=min agrees)
-opaque_closure	test/opaque_closure.jl:341	interpreter	an opaque closure's return type is narrowed to the one inference finds when it is compiled; interpreted, nothing infers it, so the type keeps its declared bound (stock --compile=min agrees)
-opaque_closure	test/opaque_closure.jl:390 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+opaque_closure	test/opaque_closure.jl:361	interpreter	an opaque closure's return type is narrowed to the one inference finds when it is compiled; interpreted, nothing infers it, so the type keeps its declared bound (stock --compile=min agrees)
+opaque_closure	test/opaque_closure.jl:410 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 p7zip_jll	stdlib/p7zip_jll/test/runtests.jl:6	not-shipped	the 7z executable: iOS ships no build of it
 path	test/path.jl:366	simulator	homedir() without HOME asks the passwd database, which has no entry for the runner's uid
 precompile	test/precompile.jl:677	pkgimages	no object cache (.dylib) is made without codegen
