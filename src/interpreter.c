@@ -935,6 +935,28 @@ jl_value_t *jl_code_or_ci_for_interpreter(jl_method_instance_t *mi, size_t world
     jl_value_t *ret = NULL;
     jl_code_info_t *src = NULL;
     if (jl_is_method(mi->def.value)) {
+        // An optional generator (`if @generated`) gives the code that compiled code
+        // runs whenever it may be called: always, on concrete argument types (see
+        // `may_invoke_generator`).  Run that code here too rather than the fallback,
+        // so interpreted and compiled calls agree.  If the generator throws, run the
+        // fallback, as inference does.
+        if (mi->def.method->source && mi->def.method->generator &&
+            jl_is_dispatch_tupletype(mi->specTypes)) {
+            jl_code_instance_t *uninferred = jl_cached_uninferred(jl_atomic_load_relaxed(&mi->cache), world);
+            if (!uninferred) {
+                JL_TRY {
+                    jl_code_for_staged(mi, world, &uninferred);
+                }
+                JL_CATCH {
+                    uninferred = NULL;
+                }
+            }
+            if (uninferred) {
+                jl_value_t *generated = jl_atomic_load_relaxed(&uninferred->inferred);
+                if (generated && jl_is_code_info(generated))
+                    return (jl_value_t*)uninferred;
+            }
+        }
         if (mi->def.method->source) {
             jl_method_t *m = mi->def.method;
             src = (jl_code_info_t*)m->source;

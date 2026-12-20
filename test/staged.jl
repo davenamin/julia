@@ -503,3 +503,25 @@ let code = """
     """
     @test success(`$(Base.julia_cmd()) --startup-file=no -e $code`)
 end
+
+# Interpreted, an optional generator runs its generator on concrete argument types,
+# as compiled code does, and its fallback when the generator throws.
+let code = """
+    function f(x)
+        if @generated
+            return :(:generator)
+        else
+            return :fallback
+        end
+    end
+    function g(x)
+        if @generated
+            error("no")
+        else
+            return :fallback
+        end
+    end
+    print(f(1), " ", g(1))
+    """
+    @test readchomp(`$(Base.julia_cmd()) --compile=min --startup-file=no -e $code`) == "generator fallback"
+end
