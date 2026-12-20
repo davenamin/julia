@@ -592,6 +592,22 @@ carries `test/` only when built with `IOS_STAGE_TESTS=1`.  Two drivers:
   rely on; with no workers added, every `remotecall` runs in-process.  It
   drops the `JULIA_PROJECT` that `julia_ios_init` sets, which would otherwise
   give every julia a test starts the app's resources as its project.
+  It evaluates a test file one top-level statement at a time, and a
+  statement that throws outside any `@test` or `@testset` is recorded as an
+  error at its line, and the file goes on.  Upstream's runner includes the
+  file whole, and there the first such error (a `code_llvm`, say) ends the
+  file; on iOS that hid everything after it, including whatever else fails.
+  The statements of a module the file is, or defines, are taken one at a
+  time in the same way, and then its `__init__` runs, as it would have had
+  it been evaluated whole.  So are those of a file named in a top-level
+  `include("...")`, which is how TOML's `runtests.jl` holds its tests.
+
+The staged test tree runs SparseArrays as one test set per file, as
+LinearAlgebra already is, through the same `testgroups` file in the
+package's `test/` that `choosetests.jl` reads for LinearAlgebra.  The list
+is the `testfiles` in SparseArrays' own `runtests.jl`, which is complete
+only without GPL libraries, as an iOS build is; it is not made otherwise.
+Whole, SparseArrays takes longer than a shard's time limit to interpret.
 
 Test sets that need a subprocess (`spawn`, `cmdlineargs`, `precompile`, most
 of `loading`) cannot run on a device.  The tier steps leave them out.  The

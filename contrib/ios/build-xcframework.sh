@@ -362,6 +362,30 @@ package_runtime_resources() {
               "$out/share/julia/base"/*/build-configured \
               "$out/share/julia/base"/*/build-compiled \
               "$out/share/julia/base"/*/build-checked
+
+        # SparseArrays as a test set per file, as choosetests already splits
+        # a stdlib whose test/ has a `testgroups` file (LinearAlgebra, Dates).
+        # Interpreted, its files together outlive the per-test time limit, so
+        # the later ones never ran.  The files are the ones its runtests.jl
+        # runs without the GPL libraries; a build with them (USE_GPL_LIBS=1)
+        # runs it whole, as upstream does, rather than guess at the rest.
+        sa="$out/share/julia/stdlib/$versdir/SparseArrays/test"
+        if [[ -f "$sa/runtests.jl" ]] &&
+           grep -q '^const USE_GPL_LIBS = false$' "$out/share/julia/base/build_h.jl"; then
+            sed -n '/^testfiles = \[/,/\]/p' "$sa/runtests.jl" |
+                grep -o '"[A-Za-z0-9_]*\.jl"' | tr -d '"' | sed 's/\.jl$//' > "$sa/testgroups"
+            if [[ ! -s "$sa/testgroups" ]]; then
+                echo "ERROR: found no \`testfiles = [...]\` list in $sa/runtests.jl" >&2
+                exit 1
+            fi
+            while read -r f; do
+                if [[ ! -f "$sa/$f.jl" ]]; then
+                    echo "ERROR: $sa/runtests.jl lists $f.jl, which is not there" >&2
+                    exit 1
+                fi
+            done < "$sa/testgroups"
+            echo "    SparseArrays runs as $(wc -l < "$sa/testgroups" | tr -d ' ') test sets"
+        fi
         echo "    staged the test suite (IOS_STAGE_TESTS=1)"
     fi
 
