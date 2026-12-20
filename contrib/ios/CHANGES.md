@@ -446,6 +446,15 @@ merge has to look at even if it never builds for iOS:
   "top-level scope", so every interpreted method frame printed as top-level
   code.  This is stock Julia's behaviour under `--compile=min`, and iOS
   interprets everything not baked into the sysimage.
+- `jl_subtype` (`subtype.c`) answers at once that a tuple type is a subtype
+  of `Tuple`.  Dispatch asks this of each tuple passed to a method that takes
+  `::Tuple` or a `@nospecialize`d tuple, `iterate(::Tuple, ::Int)` among them,
+  where no cache keyed by concrete types holds the method.  The general
+  algorithm compared each of the tuple's elements with `Any`, so a call took
+  time in proportion to the tuple's length.  Compiled code seldom makes such
+  calls, having inferred them, but interpreted code makes every call through
+  dispatch.  An interpreted loop over a long tuple was quadratic: `core`'s
+  `vcat` of 2·10⁶ splatted arguments took hours, and takes 15 seconds.
 - A `ccall` thunk (`emit_plt_thunk`, `ccall.cpp`) built for AArch64 Darwin
   marks its call `tail`.  Elsewhere the call is `musttail`, which LLVM
   rejected there (JuliaLang/julia#44107), so the thunk kept a frame of its

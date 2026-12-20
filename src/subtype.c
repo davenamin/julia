@@ -2326,6 +2326,12 @@ JL_DLLEXPORT int jl_subtype_env(jl_value_t *x, jl_value_t *y, jl_value_t **env, 
     jl_stenv_t e;
     if (y == (jl_value_t*)jl_any_type || x == jl_bottom_type)
         return 1;
+    // Every tuple type is a `Tuple`.  Dispatch asks this of each tuple passed
+    // to a method that takes `::Tuple`, and the general algorithm answers by
+    // comparing each of the tuple's elements with `Any`, twice: so a call that
+    // passes a tuple of n elements took time in n.
+    if (y == (jl_value_t*)jl_anytuple_type && jl_is_tuple_type(x))
+        return 1;
     if (x == y ||
         (jl_typeof(x) == jl_typeof(y) &&
          (jl_is_unionall(y) || jl_is_uniontype(y)) &&
