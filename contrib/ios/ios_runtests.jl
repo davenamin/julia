@@ -93,6 +93,81 @@ function ios_counts(ts::Test.AbstractTestSet)
             tc.errors + tc.cumulative_errors, tc.broken + tc.cumulative_broken)
 end
 
+# Upstream includes each test file whole, so an exception outside any @test
+# ends the file there.  This port cannot run everything a file holds -- a
+# `code_llvm` needs the code generator -- and a statement it cannot run would
+# then hide every test after it from the very run that exists to find what the
+# port lacks.  So a test file is evaluated a top-level statement at a time
+# (ios_include_keep_going): such an exception ends only its statement, is
+# recorded as an error there, and the file goes on.
+
+# What `@testset` records for an exception outside any @test, recorded at the
+# top-level statement it ended.  Call it from the `catch`.
+function ios_record_error(err, loc::LineNumberNode)
+    err isa InterruptException && rethrow()
+    Test.record(Test.get_testset(),
+                Test.Error(:nontest_error, Expr(:tuple), err, Base.current_exceptions(), loc))
+    return
+end
+
+function ios_eval_statements(m::Module, stmts, loc::LineNumberNode)
+    for ex in stmts
+        if ex isa LineNumberNode
+            loc = ex
+            continue
+        end
+        if Meta.isexpr(ex, :call, 2) && ex.args[1] === :include && ex.args[2] isa String
+            # A file included by name is taken a statement at a time as well:
+            # TOML's tests, for one, are a list of such files.
+            ios_include_keep_going(m, joinpath(dirname(Base.source_path()), ex.args[2]))
+            continue
+        end
+        if Meta.isexpr(ex, :module, 3) && Meta.isexpr(ex.args[3], :block)
+            # A file that is one module (Compiler's tests, several stdlibs')
+            # would otherwise be one statement.  Make the module empty, fill
+            # it a statement at a time, and run its __init__ as the end of a
+            # module expression does.
+            inner = try
+                Core.eval(m, Expr(:toplevel, loc, Expr(:module, ex.args[1], ex.args[2], Expr(:block))))
+            catch err
+                ios_record_error(err, loc)
+                continue
+            end
+            ios_eval_statements(inner, ex.args[3].args, loc)
+            try
+                Base.invokelatest(isdefined, inner, :__init__) &&
+                    Base.invokelatest(getglobal(inner, :__init__))
+            catch err
+                ios_record_error(err, loc)
+            end
+            continue
+        end
+        try
+            # As include_string evaluates a statement.
+            Core.eval(m, Expr(:toplevel, loc, ex))
+        catch err
+            ios_record_error(err, loc)
+        end
+    end
+end
+
+# `Base.include(m, path)`, a statement at a time (see above).
+function ios_include_keep_going(m::Module, path::AbstractString)
+    path = abspath(path)
+    ast = Meta.parseall(read(path, String); filename = path)
+    # As Base._include does, so that the file's relative includes (and
+    # anything else that asks Base.source_path()) resolve against it.
+    tls = task_local_storage()
+    prev = get(tls, :SOURCE_PATH, nothing)
+    tls[:SOURCE_PATH] = path
+    try
+        ios_eval_statements(m, ast.args, LineNumberNode(1, Symbol(path)))
+    finally
+        prev === nothing ? delete!(tls, :SOURCE_PATH) : (tls[:SOURCE_PATH] = prev)
+    end
+    return nothing
+end
+
 function ios_runtest(name::AbstractString, seed::UInt128)
     path = test_path(name) * ".jl"
     if !isfile(path)
@@ -127,7 +202,7 @@ function ios_runtest(name::AbstractString, seed::UInt128)
     res = try
         @testset "$name" begin
             Random.seed!(seed)
-            Base.include(m, path)
+            ios_include_keep_going(m, path)
         end
     catch ex
         ex isa InterruptException && rethrow()

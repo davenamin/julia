@@ -12,9 +12,10 @@
 #   site  A failed or errored @test's file:line, with the file named as the
 #         repository names it (test/, Compiler/test/, stdlib/<Pkg>/test/).
 #         An exception outside any @test is named by where it got out (a
-#         testset, or the test file's top-level expression) and the innermost
-#         frame of its stack in the tests.  `timeout`, `crash` and `error` are
-#         sites of their own.  The report lists every site it saw that is not
+#         testset, or the top-level statement of the test file, or of a
+#         module in it, that threw) and the innermost frame of its stack in
+#         the tests.  The file goes on with its next statement.  `timeout`,
+#         `crash` and `error` are sites of their own.  The report lists every site it saw that is not
 #         here, in this form.
 #   kind  What would have to change for it to pass:
 #           codegen      needs native code generation
@@ -111,31 +112,30 @@ REPL	stdlib/REPL/test/replcompletions.jl:634	interpreter	an argument inferred wi
 REPL	stdlib/REPL/test/repl.jl:247	interpreter	shell-mode error backtrace from REPL run without native code (stock --compile=min with --pkgimages=no agrees)
 Random	stdlib/Random/test/runtests.jl:812	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 SHA	timeout	slow	outlives the 150-minute limit interpreted
-SparseArrays	stdlib/SparseArrays/test/fixed.jl:78	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	stdlib/SparseArrays/test/fixed.jl:82	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	stdlib/SparseArrays/test/fixed.jl:87	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	stdlib/SparseArrays/test/fixed.jl:118	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	stdlib/SparseArrays/test/fixed.jl:229	not-shipped	lu/qr of a sparse matrix need UMFPACK/SPQR, GPL parts of SuiteSparse that USE_GPL_LIBS=0 leaves out; without them they take the dense path, which cannot resize a fixed matrix (the test does not check Base.USE_GPL_LIBS)
-SparseArrays	stdlib/SparseArrays/test/fixed.jl:231	not-shipped	lu/qr of a sparse matrix need UMFPACK/SPQR, GPL parts of SuiteSparse that USE_GPL_LIBS=0 leaves out; without them they take the dense path, which cannot resize a fixed matrix (the test does not check Base.USE_GPL_LIBS)
-SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:28	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:65	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:69	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:95	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:99	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:142	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:147	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:166	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:171	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:219	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:224	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:229	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:282	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:287	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:292	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:367	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	stdlib/SparseArrays/test/higherorderfns.jl:387	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	stdlib/SparseArrays/test/sparsematrix_ops.jl:615	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SparseArrays	timeout	slow	outlives the 150-minute limit interpreted
+SparseArrays/fixed	stdlib/SparseArrays/test/fixed.jl:78	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays/fixed	stdlib/SparseArrays/test/fixed.jl:82	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays/fixed	stdlib/SparseArrays/test/fixed.jl:87	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays/fixed	stdlib/SparseArrays/test/fixed.jl:118	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays/fixed	stdlib/SparseArrays/test/fixed.jl:229	not-shipped	lu/qr of a sparse matrix need UMFPACK/SPQR, GPL parts of SuiteSparse that USE_GPL_LIBS=0 leaves out; without them they take the dense path, which cannot resize a fixed matrix (the test does not check Base.USE_GPL_LIBS)
+SparseArrays/fixed	stdlib/SparseArrays/test/fixed.jl:231	not-shipped	lu/qr of a sparse matrix need UMFPACK/SPQR, GPL parts of SuiteSparse that USE_GPL_LIBS=0 leaves out; without them they take the dense path, which cannot resize a fixed matrix (the test does not check Base.USE_GPL_LIBS)
+SparseArrays/higherorderfns	stdlib/SparseArrays/test/higherorderfns.jl:28	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays/higherorderfns	stdlib/SparseArrays/test/higherorderfns.jl:65	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays/higherorderfns	stdlib/SparseArrays/test/higherorderfns.jl:69	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays/higherorderfns	stdlib/SparseArrays/test/higherorderfns.jl:95	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays/higherorderfns	stdlib/SparseArrays/test/higherorderfns.jl:99	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays/higherorderfns	stdlib/SparseArrays/test/higherorderfns.jl:142	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays/higherorderfns	stdlib/SparseArrays/test/higherorderfns.jl:147	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays/higherorderfns	stdlib/SparseArrays/test/higherorderfns.jl:166	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays/higherorderfns	stdlib/SparseArrays/test/higherorderfns.jl:171	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays/higherorderfns	stdlib/SparseArrays/test/higherorderfns.jl:219	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays/higherorderfns	stdlib/SparseArrays/test/higherorderfns.jl:224	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays/higherorderfns	stdlib/SparseArrays/test/higherorderfns.jl:229	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays/higherorderfns	stdlib/SparseArrays/test/higherorderfns.jl:282	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays/higherorderfns	stdlib/SparseArrays/test/higherorderfns.jl:287	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays/higherorderfns	stdlib/SparseArrays/test/higherorderfns.jl:292	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays/higherorderfns	stdlib/SparseArrays/test/higherorderfns.jl:367	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays/higherorderfns	stdlib/SparseArrays/test/higherorderfns.jl:387	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+SparseArrays/sparsematrix_ops	stdlib/SparseArrays/test/sparsematrix_ops.jl:615	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 TOML	stdlib/TOML/test/toml_test.jl:8 (outside @test, from stdlib/TOML/test/utils/utils.jl:37)	not-shipped	unpacks its test data with the 7z executable: iOS ships no build of it
 Unicode	stdlib/Unicode/test/runtests.jl:288	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 Zstd_jll	stdlib/Zstd_jll/test/runtests.jl:5 (outside @test)	not-shipped	the zstd executable: iOS ships no build of it
@@ -159,14 +159,14 @@ broadcast	test/broadcast.jl:1045	interpreter	an @allocated/@allocations bound me
 broadcast	test/broadcast.jl:1074	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 broadcast	test/broadcast.jl:1086	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 broadcast	test/broadcast.jl:1208	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-ccall	test/ccall.jl:1703 (outside @test)	codegen	code_llvm/code_native, which need the code generator; stops the rest of the file
+ccall	test/ccall.jl:1703 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 cmdlineargs	test/cmdlineargs.jl:256	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
 cmdlineargs	test/cmdlineargs.jl:257	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
 cmdlineargs	test/cmdlineargs.jl:258	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
 cmdlineargs	test/cmdlineargs.jl:263	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
 cmdlineargs	test/cmdlineargs.jl:264	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
 cmdlineargs	test/cmdlineargs.jl:265	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
-cmdlineargs	test/cmdlineargs.jl:277 (outside @test, from test/cmdlineargs.jl:706)	interpreter	--track-allocation is counted by compiled code; interpreted code writes no .mem file, which the test reads outside @test, ending the file there (stock julia with --compile=min children does the same)
+cmdlineargs	test/cmdlineargs.jl:277 (outside @test, from test/cmdlineargs.jl:706)	interpreter	--track-allocation is counted by compiled code; interpreted code writes no .mem file, which the test reads outside @test, ending there the top-level `let` it is in (lines 277 to 1109) (stock julia with --compile=min children does the same)
 cmdlineargs	test/cmdlineargs.jl:397	codegen	an invalid --cpu-target name is rejected by LLVM as the code generator sets up its target machine; without the code generator the runtime takes any name, so julia starts
 cmdlineargs	test/cmdlineargs.jl:398	codegen	an invalid --cpu-target name is rejected by LLVM as the code generator sets up its target machine; without the code generator the runtime takes any name, so julia starts
 cmdlineargs	test/cmdlineargs.jl:440	codegen	an invalid --cpu-target name is rejected by LLVM as the code generator sets up its target machine; without the code generator the runtime takes any name, so julia starts
@@ -189,7 +189,7 @@ core	test/core.jl:283	interpreter	issue 59327: no inferred specializations, so `
 core	test/core.jl:287	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
 core	test/core.jl:296	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
 core	test/core.jl:300	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
-core	test/core.jl:4896 (outside @test)	codegen	code_llvm/code_native, which need the code generator; stops the rest of the file
+core	test/core.jl:4896 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 errorshow	test/errorshow.jl:805 (outside @test)	interpreter	long StackOverflowError traces: interpreted frames recurse differently (stock --compile=min fails these and more)
 errorshow	test/errorshow.jl:904 (outside @test)	interpreter	long StackOverflowError traces: interpreted frames recurse differently (stock --compile=min fails these and more)
 fastmath	test/fastmath.jl:6 (outside @test)	codegen	code_llvm/code_native, which need the code generator
@@ -250,7 +250,7 @@ opaque_closure	test/opaque_closure.jl:78	interpreter	an opaque closure's return 
 opaque_closure	test/opaque_closure.jl:141	interpreter	an opaque closure's return type is narrowed to the one inference finds when it is compiled; interpreted, nothing infers it, so the type keeps its declared bound (stock --compile=min agrees)
 opaque_closure	test/opaque_closure.jl:148	interpreter	an opaque closure's return type is narrowed to the one inference finds when it is compiled; interpreted, nothing infers it, so the type keeps its declared bound (stock --compile=min agrees)
 opaque_closure	test/opaque_closure.jl:341	interpreter	an opaque closure's return type is narrowed to the one inference finds when it is compiled; interpreted, nothing infers it, so the type keeps its declared bound (stock --compile=min agrees)
-opaque_closure	test/opaque_closure.jl:390 (outside @test)	codegen	code_llvm/code_native, which need the code generator; stops the rest of the file
+opaque_closure	test/opaque_closure.jl:390 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 p7zip_jll	stdlib/p7zip_jll/test/runtests.jl:6	not-shipped	the 7z executable: iOS ships no build of it
 path	test/path.jl:366	simulator	homedir() without HOME asks the passwd database, which has no entry for the runner's uid
 precompile	test/precompile.jl:677	pkgimages	no object cache (.dylib) is made without codegen
