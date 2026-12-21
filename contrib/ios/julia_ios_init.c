@@ -50,6 +50,15 @@ static int is_dir(const char *path)
 // fallback in julia_ios_init_with_paths.
 static int jit_requested = 0;
 
+// Whether libjulia-codegen.framework was loaded.  Without it (the default
+// IOS_CODEGEN=0) the loader binds codegen-stubs in its place when libjulia is
+// loaded, before any app code runs, and their jl_get_LLVM_VERSION returns 0.
+extern uint32_t jl_get_LLVM_VERSION(void);
+static int codegen_loaded(void)
+{
+    return jl_get_LLVM_VERSION() != 0;
+}
+
 // Directory of the Julia framework instance ACTUALLY LOADED into this
 // process, per dyld.  This can differ from the app-bundle framework path:
 // in simulator Debug builds, Xcode's rpath resolves the app's framework
@@ -227,32 +236,24 @@ int julia_ios_init_with_paths(const char *framework_path,
     }
 
     // When built with the default IOS_CODEGEN=0, libjulia-codegen.framework is
-    // omitted on both device and simulator.  Detect its absence and default to
-    // interpreter fallback (--compile=min) on the simulator too, so apps using
-    // the default XCFramework set run cleanly without wasted inference before
-    // codegen-stubs fall back to the interpreter.
-    char codegen_path[2048];
-    int has_codegen = 0;
-    int cn = snprintf(codegen_path, sizeof(codegen_path),
-                      "%s/../libjulia-codegen.framework/libjulia-codegen", fw_dir);
-    if (cn > 0 && (size_t)cn < sizeof(codegen_path)) {
-        struct stat cg_st;
-        has_codegen = (stat(codegen_path, &cg_st) == 0 && S_ISREG(cg_st.st_mode));
-    }
-    if (!has_codegen)
-        jl_options.compile_enabled = JL_OPTIONS_COMPILE_MIN;
+    // omitted on both device and simulator, and codegen-stubs take its place:
+    // they run the inferred, optimized code of each method that the sysimage
+    // does not hold in the interpreter, no JIT involved.  Compilation therefore
+    // stays enabled, so that type inference runs; --compile=min would make the
+    // interpreter run lowered code instead.
 
 #if defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE && \
     defined(TARGET_OS_SIMULATOR) && !TARGET_OS_SIMULATOR
-    // Physical device: iOS forbids third-party apps from mapping executable
-    // memory, so the JIT cannot work — the first compilation attempt for a
-    // method not baked into the sysimage kills the app with EXC_BAD_ACCESS.
-    // A crash during App Store review is a Guideline 2.1 rejection no matter
-    // the cause, so interpreter fallback is the DEFAULT on device and JIT is
-    // the explicit opt-out (julia_ios_enable_jit, for e.g. side-loaded
-    // development scenarios).  The simulator runs under macOS rules where
-    // the JIT works when libjulia-codegen.framework is present.
-    if (!jit_requested)
+    // Physical device with libjulia-codegen.framework (IOS_CODEGEN=1): iOS
+    // forbids third-party apps from mapping executable memory, so the JIT
+    // cannot work — the first compilation attempt for a method not baked into
+    // the sysimage kills the app with EXC_BAD_ACCESS.  A crash during App Store
+    // review is a Guideline 2.1 rejection no matter the cause, so interpreter
+    // fallback is the DEFAULT on device and JIT is the explicit opt-out
+    // (julia_ios_enable_jit, for e.g. side-loaded development scenarios).  The
+    // simulator runs under macOS rules where the JIT works when
+    // libjulia-codegen.framework is present.
+    if (codegen_loaded() && !jit_requested)
         jl_options.compile_enabled = JL_OPTIONS_COMPILE_MIN;
 
     // Seed Julia's GC heap hint from the iOS Jetsam per-process memory limit
@@ -292,8 +293,11 @@ void julia_ios_set_interpreter_fallback(void)
 {
     // jl_options is initialized by libjulia's load-time constructor
     // (before any app code runs) precisely so embedders can adjust it
-    // between load and jl_init; see cli/loader_lib.c.
-    jl_options.compile_enabled = JL_OPTIONS_COMPILE_MIN;
+    // between load and jl_init; see cli/loader_lib.c.  Without
+    // libjulia-codegen there is no JIT to fall back from: code the sysimage
+    // does not hold is interpreted already, inferred.
+    if (codegen_loaded())
+        jl_options.compile_enabled = JL_OPTIONS_COMPILE_MIN;
 }
 
 void julia_ios_enable_jit(void)
@@ -353,7 +357,8 @@ int julia_ios_blas_report(void)
 static const char *ccall_selftest_src =
     "let f = 0, n = 0\n"
     "  println(stderr, \"julia_ios_ccall_selftest: compile_enabled=\",\n"
-    "          Base.JLOptions().compile_enabled, \" (3 = min, interpreter fallback)\")\n"
+    "          Base.JLOptions().compile_enabled,\n"
+    "          \" (3 = min: lowered code interpreted; 1 without codegen: inferred code interpreted)\")\n"
 
     "  n += 1\n"
     "  try\n"

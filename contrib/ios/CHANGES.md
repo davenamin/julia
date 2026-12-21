@@ -34,7 +34,8 @@ Julia code opens (`libgmp`, `@rpath/libz.1.dylib`) onto that layout
 
 **A device cannot map executable memory or spawn a process.**  So there is
 no JIT and no subprocess.  Code baked into the sysimage runs natively;
-everything else runs in the interpreter (`--compile=min`), which the port
+everything else is type-inferred and its optimized form run in the
+interpreter, which the port
 teaches to perform foreign calls (`ccall`) and C callbacks (`@cfunction`)
 through a self-contained Apple ARM64 ABI dispatcher and static trampoline pool
 (`src/interpreter-ccall.c`).
@@ -65,7 +66,7 @@ Almost every change is conditional on `IOS=1` in the build or on the
 | `contrib/ios/Makefile` | Bundles each built library as its own framework, verifies load commands/platforms/exclusions, generates dSYMs, strips DWARF, and signs them. |
 | `contrib/ios/build-xcframework.sh` | Builds both slices, combines them into xcframeworks, stages `julia-runtime-resources/` (rejecting stray dylibs), and emits a local SwiftPM `Package.swift`. |
 | `contrib/ios/ci-build-slice.sh` | CI wrapper around `build-xcframework.sh` with collapsible failure summaries. |
-| `contrib/ios/julia_ios_init.{c,h}` | Embedding helper compiled into the app: sets depot/load paths, auto-selects interpreter fallback when codegen is absent or on device, seeds Jetsam heap hint, locates the sysimage, initializes the runtime. |
+| `contrib/ios/julia_ios_init.{c,h}` | Embedding helper compiled into the app: sets depot/load paths, selects interpreter fallback (`--compile=min`) on a device that has codegen and leaves inference on where there is none, seeds Jetsam heap hint, locates the sysimage, initializes the runtime. |
 | `contrib/ios/sysimage_env_init.jl` | Preamble for sysimage builds that bake extra code or packages. |
 | `contrib/ios/check-host-paths.sh` | Audits shipped artifacts for build-machine paths. |
 | `contrib/ios/ci-checks.sh` | Structural checks that need no build; see [Testing](#testing). |
@@ -655,7 +656,8 @@ carries `test/` only when built with `IOS_STAGE_TESTS=1`.  Two drivers:
   set, so it is run once per test name.  Its value is fidelity: the staged
   tree is exercised by the runner upstream ships.
 - **`ios`** — `ios_runtests.jl`: one process, every test set in sequence, no
-  worker processes, under `--compile=min`.  This is the only shape a device
+  worker processes, in the interpreter (`--compile=min` with codegen;
+  without it, interpreting inferred code).  This is the only shape a device
   could run, and it puts every `ccall` in the selected tests through the
   interpreter.  The tier steps keep its selection small; the sharded suite
   runs the whole default selection through it, one test set per process.  It

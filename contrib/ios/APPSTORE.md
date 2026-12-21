@@ -92,14 +92,15 @@ counsel once.
   `JULIA_PKG_OFFLINE=false` in the environment before calling the init
   helper.)
 - iOS forbids JIT compilation in third-party apps, and a crash during
-  review is a Guideline 2.1 rejection.  On physical devices
-  `julia_ios_init_with_paths` therefore defaults to **interpreter
-  fallback**: sysimage-baked code runs natively, anything else interprets
-  instead of crashing.  `julia_ios_enable_jit()` opts out (development
-  side-loading only — never ship it).  On the simulator, the JIT is kept
-  only in `IOS_CODEGEN=1` builds; under the default `IOS_CODEGEN=0` (when
-  `libjulia-codegen.framework` is absent), `julia_ios_init_with_paths`
-  automatically selects interpreter fallback there too.
+  review is a Guideline 2.1 rejection.  Sysimage-baked code runs natively;
+  anything else runs in the interpreter instead of crashing.  Under the
+  default `IOS_CODEGEN=0` there is no `libjulia-codegen.framework` and no
+  JIT, on device and simulator alike: code is type-inferred and its
+  optimized form interpreted.  With `IOS_CODEGEN=1`, a physical device
+  defaults to **interpreter fallback** (`--compile=min`, lowered code
+  interpreted) in `julia_ios_init_with_paths`, and `julia_ios_enable_jit()`
+  opts out (development side-loading only — never ship it); the simulator
+  keeps its JIT.
 - iOS enforces a strict per-process memory ceiling (Jetsam) and terminates
   apps that exceed it without warning.  On physical devices,
   `julia_ios_init_with_paths` seeds `jl_options.heap_size_hint` to 75% of
@@ -165,8 +166,9 @@ Its limits:
   artifact tarball can be unpacked, but the libraries inside it are
   host-macOS binaries and the app bundle may not contain loose dylibs
   anyway.  Only pure-Julia packages baked into the sysimage run natively.
-- **Nothing outside the sysimage gets compiled.**  Device builds run under
-  `--compile=min`; unpacking a package's source makes it loadable, not fast.
+- **Nothing outside the sysimage gets compiled.**  Device builds interpret
+  everything else (type-inferred first); unpacking a package's source makes it
+  loadable, not fast.
 - **`Pkg.build`, `Pkg.test` and `Pkg.precompile` still spawn.**  They launch
   `Base.julia_cmd()` workers, which in-process decompression does not help;
   the embedding helper sets `JULIA_PKG_PRECOMPILE_AUTO=0` so automatic
@@ -348,8 +350,9 @@ declaration is equally wrong in compiled code.
 Two ways to check it:
 
 1. **Simulator.**  Build the simulator slice and call
-   `julia_ios_set_interpreter_fallback()` before init, so the simulator takes
-   the interpreted path rather than its (working) JIT, then call
+   `julia_ios_set_interpreter_fallback()` before init, so that an
+   `IOS_CODEGEN=1` simulator takes the interpreted path rather than its
+   (working) JIT (an `IOS_CODEGEN=0` one has no JIT), then call
    `julia_ios_ccall_selftest()`.
 
 2. **Device.**  Call `julia_ios_ccall_selftest()` after
@@ -359,7 +362,7 @@ Two ways to check it:
    compiled from the sysimage.  Expect:
 
    ```
-   julia_ios_ccall_selftest: compile_enabled=3 (3 = min, interpreter fallback)
+   julia_ios_ccall_selftest: compile_enabled=1 (3 = min: lowered code interpreted; 1 without codegen: inferred code interpreted)
      abs(-5)            -> 5
      ...
      cabs(3+4im)        -> 5.0
