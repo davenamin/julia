@@ -458,6 +458,15 @@ merge has to look at even if it never builds for iOS:
   loop, or `@force_compile`); without codegen the thunk's lowered code is
   copied first and run instead if the optimized code needs the code
   generator.
+- And without codegen the inliner (`Compiler/src/ssair/inlining.jl`) calls a
+  callee that has native code, compiled into an image, rather than inline it,
+  unless its body is at most four statements.  Interpreted, a call into
+  native code costs about as much as interpreting a few statements, while
+  an inlined body runs in the interpreter what the image runs compiled:
+  `floatfuncs`' loops over `x^n` took twice as long inferred as lowered.  It
+  also keeps an image's `llvmcall`s out of interpreted callers, which they
+  would send back to their lowered code.  Reflection shows the same code,
+  so `Compiler/inline`'s checks that some such callees are inlined fail.
 - Lowering (`ast.scm`, `jlfrontend.scm`) keeps a generated function body's
   gensyms clear of its argument names.  Gensyms are reused from one top-level
   expression to the next, and an unnamed argument of a method with optional
