@@ -412,6 +412,10 @@ static void expr_attributes(jl_value_t *v, jl_array_t *body, int *has_ccall, int
         else if (jl_is_quotenode(f)) {
             called = jl_quotenode_value(f);
         }
+        else if (((jl_datatype_t*)jl_typeof(f))->super == jl_builtin_type) {
+            // optimized code can hold the callee itself
+            called = f;
+        }
         if (called != NULL) {
             if (jl_is_intrinsic(called) && jl_unbox_int32(called) == (int)llvmcall) {
                 *has_ccall |= 2;
@@ -730,10 +734,19 @@ JL_DLLEXPORT jl_value_t *jl_toplevel_eval_flex(jl_module_t *JL_NONNULL m, jl_val
         // Don't infer blocks containing e.g. method definitions, since it's probably not worthwhile.
         size_t world = jl_atomic_load_acquire(&jl_world_counter);
         ct->world_age = world;
-        if (!has_defs && jl_get_module_infer(m) != 0) {
+        int infer = !has_defs && jl_get_module_infer(m) != 0;
+        // Without codegen the interpreter runs the thunk as inference leaves it,
+        // optimized in place. Keep the lowered code, to run instead if the
+        // optimized code needs the compiler (an inlined llvmcall).
+        if (infer && !needs_codegen && jl_get_LLVM_VERSION() == 0)
+            root = jl_copy_ast((jl_value_t*)thk);
+        if (infer) {
             (void)jl_type_infer(mfunc, world, SOURCE_MODE_ABI, jl_options.trim);
         }
-        result = jl_invoke(/*func*/NULL, /*args*/NULL, /*nargs*/0, mfunc);
+        if (root != NULL && jl_code_requires_compiler(thk, 0))
+            result = jl_interpret_toplevel_thunk(m, (jl_code_info_t*)root);
+        else
+            result = jl_invoke(/*func*/NULL, /*args*/NULL, /*nargs*/0, mfunc);
         ct->world_age = last_age;
     }
     else {

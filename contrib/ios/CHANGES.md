@@ -423,19 +423,38 @@ merge has to look at even if it never builds for iOS:
   in the test itself: an inner function assigned the outer one's `task`, so
   the outer could fetch the wrong task and fail its `::Bool` assertion.
   Interpreted, the window is wide enough to lose.
-- Without codegen, a code instance that an external `AbstractInterpreter`
-  made, and whose source it gave the JIT (`jl_add_codeinst_to_jit`), runs
-  that source in the interpreter.  `codegen-stubs.c`'s
-  `jl_compile_codeinst` fallback gives it `jl_fptr_interpret_call` as its
-  `invoke`, and `jl_fptr_interpret_call` takes such a code instance's own
-  source rather than its method's, which it was not made from (an ABI
-  override even takes other arguments).  The fallback did nothing, and
-  `invoke` with such a code instance, or an `:invoke` of one in its
+- Without codegen, a code instance whose source was given to the JIT
+  (`jl_add_codeinst_to_jit`, whose `codegen-stubs.c` fallback keeps it as
+  the code instance's `inferred`) runs that source in the interpreter: the
+  inferred, optimized code that compiling it would have run.
+  `codegen-stubs.c`'s `jl_compile_codeinst` fallback gives it
+  `jl_fptr_interpret_call` as its `invoke`, and `jl_fptr_interpret_call`
+  takes a code instance's own source over its method's.  The fallback did
+  nothing.  A julia without codegen therefore inferred each method it called
+  and then interpreted the method's lowered code instead, which is why iOS
+  ran under `--compile=min`: interpreted lowered code makes every call
+  through dispatch and keeps every value boxed, and no code instance records
+  what it was inferred from, so nothing is invalidated when a method is
+  redefined.  Code the interpreter cannot run (an inlined `llvmcall`, or a
+  `ccall` on a platform whose interpreter makes no foreign calls; see
+  `jl_code_requires_compiler`) is still left without an `invoke`, for the
+  caller to interpret the method instance's lowered code.  An external
+  `AbstractInterpreter`'s code instance has no such fallback: its own source
+  is the only code it was made from (an ABI override even takes other
+  arguments), and `invoke` with one, or an `:invoke` of one in its
   interpreter's code, threw "Failed to invoke or compile external codeinst":
   `Compiler/abioverride`, `Compiler/AbstractInterpreter`'s `InvokeInterp`,
   and CompilerDevTools, whose interpreter runs everything this way, all
-  failed on it.  Code instances of the native cache are left as they were,
-  for the caller to interpret their method instance.
+  failed on it.
+- For that optimized code: the interpreter raises an error at a `ReturnNode`
+  without a value, which marks code inference found unreachable and where
+  compiled code traps, rather than dereference the missing value; and
+  `jl_code_requires_compiler` (`toplevel.c`) recognizes an `llvmcall` whose
+  call holds the intrinsic itself, as optimized code can, not only a
+  reference to it.  Inference rewrites a top-level thunk in place (one with a
+  loop, or `@force_compile`); without codegen the thunk's lowered code is
+  copied first and run instead if the optimized code needs the code
+  generator.
 - Lowering (`ast.scm`, `jlfrontend.scm`) keeps a generated function body's
   gensyms clear of its argument names.  Gensyms are reused from one top-level
   expression to the next, and an unnamed argument of a method with optional

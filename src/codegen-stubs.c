@@ -176,13 +176,19 @@ JL_DLLEXPORT void jl_generate_fptr_for_unspecialized_fallback(jl_code_instance_t
 
 JL_DLLEXPORT int jl_compile_codeinst_fallback(jl_code_instance_t *unspec)
 {
-    // A code instance of the native cache is left without an ->invoke: the caller notices
-    // and interprets its method instance instead. One that an external AbstractInterpreter
-    // made has no such fallback, so once its source has been given to the JIT (which
-    // jl_emit_codeinst_to_jit_fallback keeps in ->inferred), the interpreter runs that.
-    if (unspec->owner == jl_nothing || jl_atomic_load_relaxed(&unspec->invoke) != NULL)
+    // Once its source has been given to the JIT (which jl_emit_codeinst_to_jit_fallback
+    // keeps in ->inferred), the interpreter runs that source: inferred and optimized, it
+    // is the code compiling would run. Source that needs the code generator (see
+    // jl_code_requires_compiler) is left without an ->invoke: the caller notices and
+    // interprets its method instance's lowered code instead. That fallback is only the
+    // native cache's: an external AbstractInterpreter's code instance runs its own source.
+    if (jl_atomic_load_relaxed(&unspec->invoke) != NULL)
         return 0;
-    if (!jl_is_code_info(jl_atomic_load_relaxed(&unspec->inferred)))
+    jl_value_t *src = jl_atomic_load_relaxed(&unspec->inferred);
+    if (!jl_is_code_info(src))
+        return 0;
+    JL_GC_PROMISE_ROOTED(src); // kept by unspec: jl_emit_codeinst_to_jit_fallback stores it once
+    if (unspec->owner == jl_nothing && jl_code_requires_compiler((jl_code_info_t*)src, 0))
         return 0;
     jl_callptr_t expected = NULL;
     return jl_atomic_cmpswap(&unspec->invoke, &expected, &jl_fptr_interpret_call);
