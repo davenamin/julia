@@ -479,6 +479,15 @@ JL_DLLEXPORT void *jl_load_dynamic_library(const char *modname, unsigned flags, 
                 break;
             blen = dot - 1;
         }
+        // libjulia, the loader, is the one framework named for the app
+        // rather than for its library (IOS_FRAMEWORK_NAME, `Julia` by
+        // default): open it where it was loaded from.
+        if (blen == 8 && memcmp(leaf, "libjulia", 8) == 0 && jl_libjulia_handle != NULL) {
+            const char *loader = jl_pathname_for_handle(jl_libjulia_handle);
+            handle = loader == NULL ? NULL : jl_dlopen(loader, flags);
+            if (handle)
+                goto success;
+        }
         if (blen > 0) {
             ios_trunc(&path, 0);
             ios_printf(&path, "@loader_path/../%.*s.framework/%.*s",
