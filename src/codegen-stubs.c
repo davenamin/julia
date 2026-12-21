@@ -185,7 +185,8 @@ JL_DLLEXPORT int jl_compile_codeinst_fallback(jl_code_instance_t *unspec)
     if (jl_atomic_load_relaxed(&unspec->invoke) != NULL)
         return 0;
     jl_value_t *src = jl_atomic_load_relaxed(&unspec->inferred);
-    if (!jl_is_code_info(src))
+    // an opaque closure's wrapper has no source at all (see new_opaque_closure)
+    if (src == NULL || !jl_is_code_info(src))
         return 0;
     JL_GC_PROMISE_ROOTED(src); // kept by unspec: jl_emit_codeinst_to_jit_fallback stores it once
     if (unspec->owner == jl_nothing && jl_code_requires_compiler((jl_code_info_t*)src, 0))
