@@ -211,7 +211,9 @@ directory is separate from `deps/patches/` because the two namespaces overlap
   `@loader_path/../<base>.framework/<base>`, where `<base>` is the name with
   `.dylib` and trailing version components removed — the rule
   `contrib/ios/Makefile` names frameworks by.  Absolute paths are not
-  remapped.
+  remapped.  `libjulia`, the loader, is the one framework named for the app
+  (`IOS_FRAMEWORK_NAME`) rather than for its library, so it is opened where
+  it was loaded from.
 - `interpreter-ccall.c`, `interpreter.c`, `toplevel.c`, `julia_internal.h` —
   perform `:foreigncall` (`ccall`, `cdecl`, and named `llvmcall` intrinsics)
   and `:cfunction` (`@cfunction`) in the interpreter using a self-contained
