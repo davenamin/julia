@@ -478,7 +478,11 @@ merge has to look at even if it never builds for iOS:
   frames are listed; it listed them outermost first, so a trace read as if
   the frame's own function had been called by the functions inlined into
   it.  Upstream reaches that only for opaque closures built from optimized
-  code and external `AbstractInterpreter`s' code instances.
+  code and external `AbstractInterpreter`s' code instances.  And a top-level
+  thunk inferred to be run (one with a loop, without codegen) gets no
+  `linfo`, as a compiled thunk's frame has none, rather than its method
+  instance, which printed as "Toplevel MethodInstance thunk" and was not a
+  top-level frame to `StackTraces.is_top_level_frame`.
 - `jl_subtype` (`subtype.c`) answers at once that a tuple type is a subtype
   of `Tuple`.  Dispatch asks this of each tuple passed to a method that takes
   `::Tuple` or a `@nospecialize`d tuple, `iterate(::Tuple, ::Int)` among them,
