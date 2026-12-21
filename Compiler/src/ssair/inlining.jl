@@ -868,12 +868,14 @@ function resolve_todo(mi::MethodInstance, result::Union{Nothing,InferenceResult,
     src_inlining_policy(state.interp, mi, src, info, flag) ||
         return compileable_specialization(edge, effects, et, info, state)
 
-    add_inlining_edge!(et, edge)
     if inferred_result isa CodeInstance
         ir, spec_info, debuginfo = retrieve_ir_for_inlining(inferred_result, src)
+        interpreting_prefers_call(inferred_result, ir) &&
+            return compileable_specialization(edge, effects, et, info, state)
     else
         ir, spec_info, debuginfo = retrieve_ir_for_inlining(mi, src, preserve_local_sources)
     end
+    add_inlining_edge!(et, edge)
     return InliningTodo(mi, ir, spec_info, debuginfo, effects)
 end
 
@@ -899,8 +901,21 @@ function resolve_todo(mi::MethodInstance, @nospecialize(info::CallInfo), flag::U
 
     src_inlining_policy(state.interp, mi, src, info, flag) || return nothing
     ir, spec_info, debuginfo = retrieve_ir_for_inlining(cached_result, src)
+    interpreting_prefers_call(cached_result, ir) && return nothing
     add_inlining_edge!(et, cached_result)
     return InliningTodo(mi, ir, spec_info, debuginfo, effects)
+end
+
+# Without a code generator the code that runs is interpreted, and calling a callee's
+# native code, compiled into an image, costs about as much as interpreting a few
+# statements: inline such a callee only when its body is that small.  An inlined
+# `llvmcall` would also leave its caller to be interpreted from lowered code.
+const INTERPRETED_MAX_INLINE_NATIVE_STMTS = 4
+function interpreting_prefers_call(ci::CodeInstance, ir::IRCode)
+    length(ir.stmts) > INTERPRETED_MAX_INLINE_NATIVE_STMTS || return false
+    api = invoke_api(ci)
+    (api == 0 || api == 2 || api == 4) && return false # no native code
+    return ccall(:jl_get_LLVM_VERSION, UInt32, ()) == 0
 end
 
 function validate_sparams(sparams::SimpleVector)
