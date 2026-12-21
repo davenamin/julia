@@ -156,6 +156,10 @@ function lookup(ip::Base.InterpreterIP)
                         func = meth.name
                         file = meth.file
                         line = meth.line
+                    else
+                        # a top-level thunk, inferred to be run: no `linfo`, as
+                        # `lookup(::Ptr{Cvoid})` gives a compiled thunk's frame
+                        linfo = nothing
                     end
                 end
             end
