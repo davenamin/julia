@@ -83,17 +83,6 @@ Compiler/inference	Compiler/test/inference.jl:431 (outside @test)	codegen	code_l
 Compiler/inference	Compiler/test/inference.jl:436 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 Compiler/inference	Compiler/test/inference.jl:449 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 Compiler/inference	Compiler/test/inference.jl:1137 (outside @test, from Compiler/test/inference.jl:1138)	codegen	code_llvm/code_native, which need the code generator
-Compiler/inference	Compiler/test/inference.jl:1329 (outside @test, from Compiler/test/inference.jl:1271)	interpreter	precompile() infers nothing when compilation is off, so the code cache has no entry for the method instance (stock --compile=min agrees)
-Compiler/inference	Compiler/test/inference.jl:1330 (outside @test, from Compiler/test/inference.jl:1271)	interpreter	precompile() infers nothing when compilation is off, so the code cache has no entry for the method instance (stock --compile=min agrees)
-Compiler/inference	Compiler/test/inference.jl:1331 (outside @test, from Compiler/test/inference.jl:1271)	interpreter	precompile() infers nothing when compilation is off, so the code cache has no entry for the method instance (stock --compile=min agrees)
-Compiler/inference	Compiler/test/inference.jl:1332 (outside @test, from Compiler/test/inference.jl:1271)	interpreter	precompile() infers nothing when compilation is off, so the code cache has no entry for the method instance (stock --compile=min agrees)
-Compiler/inference	Compiler/test/inference.jl:1333 (outside @test, from Compiler/test/inference.jl:1271)	interpreter	precompile() infers nothing when compilation is off, so the code cache has no entry for the method instance (stock --compile=min agrees)
-Compiler/inference	Compiler/test/inference.jl:1334 (outside @test, from Compiler/test/inference.jl:1271)	interpreter	precompile() infers nothing when compilation is off, so the code cache has no entry for the method instance (stock --compile=min agrees)
-Compiler/inference	Compiler/test/inference.jl:1335 (outside @test, from Compiler/test/inference.jl:1271)	interpreter	precompile() infers nothing when compilation is off, so the code cache has no entry for the method instance (stock --compile=min agrees)
-Compiler/inference	Compiler/test/inference.jl:1336 (outside @test, from Compiler/test/inference.jl:1271)	interpreter	precompile() infers nothing when compilation is off, so the code cache has no entry for the method instance (stock --compile=min agrees)
-Compiler/inference	Compiler/test/inference.jl:1357 (outside @test, from Compiler/test/inference.jl:1271)	interpreter	precompile() infers nothing when compilation is off, so the code cache has no entry for the method instance (stock --compile=min agrees)
-Compiler/inference	Compiler/test/inference.jl:4542	interpreter	counts the specializations that inferring the call makes; interpreted, the call is not inferred (stock --compile=min agrees)
-Compiler/inference	Compiler/test/inference.jl:4549	interpreter	counts the specializations that inferring the call makes; interpreted, the call is not inferred (stock --compile=min agrees)
 Compiler/inline	Compiler/test/inline.jl:330	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 Compiler/inline	Compiler/test/inline.jl:331	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 Compiler/inline	Compiler/test/inline.jl:1446	interpreter	counts finalizers that optimized code inlines at the end of an object's life; interpreted, they run only when the GC collects (so does --compile=min on Linux with this port's interpreter; stock --compile=min segfaults at line 2229 of this file)
@@ -106,17 +95,6 @@ Compiler/inline	Compiler/test/inline.jl:1579	interpreter	counts finalizers that 
 Compiler/inline	Compiler/test/inline.jl:1605	interpreter	counts finalizers that optimized code inlines at the end of an object's life; interpreted, they run only when the GC collects (so does --compile=min on Linux with this port's interpreter; stock --compile=min segfaults at line 2229 of this file)
 Compiler/inline	Compiler/test/inline.jl:2129	interpreter	counts finalizers that optimized code inlines at the end of an object's life; interpreted, they run only when the GC collects (so does --compile=min on Linux with this port's interpreter; stock --compile=min segfaults at line 2229 of this file)
 Compiler/inline	Compiler/test/inline.jl:2296	codegen	Base.Experimental.@force_compile: compiled, escape analysis inlines the finalizer where the object's life ends; interpreted, it runs only when the GC collects
-Compiler/invalidation	Compiler/test/invalidation.jl:153	interpreter	expects code instances from compiling an AbstractInterpreter's code (stock --compile=min agrees)
-Compiler/invalidation	Compiler/test/invalidation.jl:154	interpreter	expects code instances from compiling an AbstractInterpreter's code (stock --compile=min agrees)
-Compiler/invalidation	Compiler/test/invalidation.jl:157	interpreter	expects code instances from compiling an AbstractInterpreter's code (stock --compile=min agrees)
-Compiler/invalidation	Compiler/test/invalidation.jl:252	interpreter	expects code instances from compiling an AbstractInterpreter's code (stock --compile=min agrees)
-Compiler/invalidation	Compiler/test/invalidation.jl:253	interpreter	expects code instances from compiling an AbstractInterpreter's code (stock --compile=min agrees)
-Compiler/invalidation	Compiler/test/invalidation.jl:256	interpreter	expects code instances from compiling an AbstractInterpreter's code (stock --compile=min agrees)
-Compiler/invalidation	Compiler/test/invalidation.jl:312	interpreter	expects code instances from compiling an AbstractInterpreter's code (stock --compile=min agrees)
-Compiler/invalidation	Compiler/test/invalidation.jl:313	interpreter	expects code instances from compiling an AbstractInterpreter's code (stock --compile=min agrees)
-Compiler/invalidation	Compiler/test/invalidation.jl:316	interpreter	expects code instances from compiling an AbstractInterpreter's code (stock --compile=min agrees)
-Compiler/invalidation	Compiler/test/invalidation.jl:364	codegen	--trace-compile lists what is compiled, and nothing is
-Compiler/invalidation	Compiler/test/invalidation.jl:365	codegen	--trace-compile lists what is compiled, and nothing is
 Compiler/irpasses	Compiler/test/irpasses.jl:308	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 CompilerSupportLibraries_jll	stdlib/CompilerSupportLibraries_jll/test/runtests.jl:6	not-shipped	libgcc_s, libgfortran, libstdc++ and libgomp: iOS ships no build of it
 CompilerSupportLibraries_jll	stdlib/CompilerSupportLibraries_jll/test/runtests.jl:7	not-shipped	libgcc_s, libgfortran, libstdc++ and libgomp: iOS ships no build of it
@@ -176,8 +154,8 @@ LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:399	interpreter	an @all
 LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:400	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:401	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 LinearAlgebra/matmul	stdlib/LinearAlgebra/test/matmul.jl:1256	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+Profile	stdlib/Profile/test/allocs.jl:168	interpreter	expects the MyType that compiled code allocates to box a struct it holds unboxed; optimized code holds MyType(0, 1) as a constant, which the interpreter passes as it is
 Profile	stdlib/Profile/test/allocs.jl:182	interpreter	the allocation profiler sees the allocations interpreted code makes (107, bound 10; stock --compile=min agrees)
-Profile	stdlib/Profile/test/runtests.jl:291	interpreter	expects compiler frames in the profile: compiled, the generated function's one-second generator runs under inference; interpreted, it runs outside it, so a sample lands in the compiler only by chance (stock --compile=min misses it in some runs)
 Profile	stdlib/Profile/test/runtests.jl:295	codegen	@juliasrc: C frames are named from debug info, which the code generator's library reads
 Profile	stdlib/Profile/test/runtests.jl:296	ios	@julialib: no library is under lib/julia; they ship as frameworks
 REPL	stdlib/REPL/test/precompilation.jl:43	pkgimages	REPL has no native code, so starting it interprets and traces thousands of methods
@@ -215,16 +193,6 @@ TOML	stdlib/TOML/test/toml_test.jl:96 (outside @test)	not-shipped	its test data,
 Unicode	stdlib/Unicode/test/runtests.jl:288	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 Zstd_jll	stdlib/Zstd_jll/test/runtests.jl:5 (outside @test)	not-shipped	the zstd executable: iOS ships no build of it
 arrayops	test/arrayops.jl:2808	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-backtrace	test/backtrace.jl:40	interpreter	looks up inlined frames of compiled code; interpreted code has none (stock --compile=min agrees)
-backtrace	test/backtrace.jl:41	interpreter	looks up inlined frames of compiled code; interpreted code has none (stock --compile=min agrees)
-backtrace	test/backtrace.jl:42	interpreter	looks up inlined frames of compiled code; interpreted code has none (stock --compile=min agrees)
-backtrace	test/backtrace.jl:45	interpreter	looks up inlined frames of compiled code; interpreted code has none (stock --compile=min agrees)
-backtrace	test/backtrace.jl:46	interpreter	looks up inlined frames of compiled code; interpreted code has none (stock --compile=min agrees)
-backtrace	test/backtrace.jl:65	interpreter	looks up inlined frames of compiled code; interpreted code has none (stock --compile=min agrees)
-backtrace	test/backtrace.jl:66	interpreter	looks up inlined frames of compiled code; interpreted code has none (stock --compile=min agrees)
-backtrace	test/backtrace.jl:67	interpreter	looks up inlined frames of compiled code; interpreted code has none (stock --compile=min agrees)
-backtrace	test/backtrace.jl:68	interpreter	looks up inlined frames of compiled code; interpreted code has none (stock --compile=min agrees)
-backtrace	test/backtrace.jl:69	interpreter	looks up inlined frames of compiled code; interpreted code has none (stock --compile=min agrees)
 backtrace	test/backtrace.jl:387 (outside @test, from test/backtrace.jl:361)	codegen	llvmcall, which needs the code generator
 binaryplatforms	test/binaryplatforms.jl:302	not-shipped	libgfortran: iOS ships no build of it
 bitset	test/bitset.jl:73	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
@@ -265,14 +233,6 @@ cmdlineargs	test/cmdlineargs.jl:1137	codegen	more than one --cpu-target is rejec
 cmdlineargs	test/cmdlineargs.jl:1139	codegen	more than one --cpu-target is rejected as the code generator sets up its target machine; without the code generator nothing checks, so julia starts
 cmdlineargs	test/cmdlineargs.jl:1458	codegen	--output-o writes native code, which needs the code generator
 compileall	test/compileall.jl:57	codegen	--compile=all --output-o writes native code
-core	test/core.jl:252	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
-core	test/core.jl:259	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
-core	test/core.jl:266	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
-core	test/core.jl:274	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
-core	test/core.jl:283	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
-core	test/core.jl:287	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
-core	test/core.jl:296	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
-core	test/core.jl:300	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
 core	test/core.jl:4910 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 core	test/core.jl:4925 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 core	test/core.jl:4936 (outside @test)	codegen	code_llvm/code_native, which need the code generator
@@ -283,9 +243,6 @@ core	test/core.jl:4991 (outside @test)	codegen	code_llvm/code_native, which need
 core	test/core.jl:5004 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 core	test/core.jl:5018 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 core	test/core.jl:5284	codegen	code_llvm/code_native, which need the code generator
-core	test/core.jl:8184	codegen	Base.Experimental.@force_compile asks for its top-level block to be compiled; without the code generator it is interpreted, so the interpreter's frames are in its backtrace (stock --compile=min agrees)
-core	test/core.jl:8688	interpreter	invoking a CodeInstance throws once a method it calls is redefined, which invalidates it; an interpreted CodeInstance records no backedges, so nothing invalidates it (stock --compile=min agrees)
-core	test/core.jl:8689	interpreter	invoking a CodeInstance throws once a method it calls is redefined, which invalidates it; an interpreted CodeInstance records no backedges, so nothing invalidates it (stock --compile=min agrees)
 core	test/core.jl:8696	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 core	test/core.jl:8837	interpreter	issue 52533: compiled, a value the function has let go is not rooted at its GC.gc(), so the finalizer runs; an interpreted frame keeps every value it has set rooted until it returns (stock --compile=min agrees)
 core	test/core.jl:8838	interpreter	issue 52533: compiled, a value the function has let go is not rooted at its GC.gc(), so the finalizer runs; an interpreted frame keeps every value it has set rooted until it returns (stock --compile=min agrees)
@@ -353,22 +310,6 @@ loading	test/loading.jl:1961	pkgimages	--pkgimages=yes becomes existing without 
 loading	test/loading.jl:1962	pkgimages	--pkgimages=yes becomes existing without codegen, so no object cache file is generated or loaded
 math	test/math.jl:114	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 math	test/math.jl:1869	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-misc	test/misc.jl:503	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
-misc	test/misc.jl:504	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
-misc	test/misc.jl:505	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
-misc	test/misc.jl:508	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
-misc	test/misc.jl:509	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
-misc	test/misc.jl:510	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
-misc	test/misc.jl:524	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
-misc	test/misc.jl:529	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
-misc	test/misc.jl:534	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
-misc	test/misc.jl:540	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
-misc	test/misc.jl:541	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
-misc	test/misc.jl:554	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
-misc	test/misc.jl:559	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
-misc	test/misc.jl:564	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
-misc	test/misc.jl:570	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
-misc	test/misc.jl:571	interpreter	@time reports no compilation time: interpreted code is not compiled (stock --compile=min agrees)
 misc	test/misc.jl:1556	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 misc	test/misc.jl:1558	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 misc	test/misc.jl:1564	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
@@ -415,7 +356,6 @@ ranges	test/ranges.jl:2112	interpreter	an @allocated/@allocations bound met by c
 ranges	test/ranges.jl:2113	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 ranges	test/ranges.jl:2645 (outside @test, from test/ranges.jl:2661)	codegen	code_llvm/code_native, which need the code generator
 rebinding	test/rebinding.jl:313	codegen	code_llvm/code_native, which need the code generator
-rebinding	test/rebinding.jl:332	interpreter	expects effects that inferring for compilation records (stock --compile=min with --pkgimages=no fails it too)
 rebinding	test/rebinding.jl:473	codegen	code_llvm/code_native, which need the code generator
 reduce	test/reduce.jl:45	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 reduce	test/reduce.jl:46	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
@@ -438,13 +378,9 @@ sorting	test/sorting.jl:1057	interpreter	an @allocated/@allocations bound met by
 sorting	test/sorting.jl:1058	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 sorting	test/sorting.jl:1060	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 sorting	test/sorting.jl:1062	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-stacktraces	test/stacktraces.jl:96	interpreter	expects inlined frames; nothing is inlined in interpreted code (stock --compile=min agrees)
-stacktraces	test/stacktraces.jl:97	interpreter	expects inlined frames; nothing is inlined in interpreted code (stock --compile=min agrees)
-stacktraces	test/stacktraces.jl:98	interpreter	expects inlined frames; nothing is inlined in interpreted code (stock --compile=min agrees)
-stacktraces	test/stacktraces.jl:102	interpreter	expects inlined frames; nothing is inlined in interpreted code (stock --compile=min agrees)
-stacktraces	test/stacktraces.jl:282	interpreter	records a backtrace as a call enters inference; interpreted calls are not inferred, so none is recorded (stock --compile=min agrees)
-stacktraces	test/stacktraces.jl:286	interpreter	records a backtrace as a call enters inference; interpreted calls are not inferred, so none is recorded (stock --compile=min agrees)
-stacktraces	test/stacktraces.jl:293	interpreter	records a backtrace as a call enters inference; interpreted calls are not inferred, so none is recorded (stock --compile=min agrees)
+stacktraces	test/stacktraces.jl:96	interpreter	inlined frames of interpreted optimized code carry their method instance, which compiled code's do not (JuliaLang/julia#50082), so a check marked broken for them passes
+stacktraces	test/stacktraces.jl:97	interpreter	inlined frames of interpreted optimized code carry their method instance, which compiled code's do not (JuliaLang/julia#50082), so a check marked broken for them passes
+stacktraces	test/stacktraces.jl:98	interpreter	inlined frames of interpreted optimized code carry their method instance, which compiled code's do not (JuliaLang/julia#50082), so a check marked broken for them passes
 syntax	test/syntax.jl:1968	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 sysinfo	test/sysinfo.jl:10	not-shipped	libLLVM (Base.libllvm_path): iOS ships no build of it
 sysinfo	test/sysinfo.jl:11	not-shipped	libLLVM (Base.libllvm_path): iOS ships no build of it
@@ -455,24 +391,3 @@ tuple	test/tuple.jl:479	interpreter	an @allocated/@allocations bound met by comp
 tuple	test/tuple.jl:794	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 vecelement	test/vecelement.jl:113 (outside @test, from test/vecelement.jl:91)	codegen	llvmcall, which needs the code generator
 vecelement	test/vecelement.jl:123 (outside @test)	codegen	code_llvm/code_native, which need the code generator
-worlds	test/worlds.jl:285	interpreter	expects code instances that compiling makes (stock --compile=min fails the same way)
-worlds	test/worlds.jl:290	interpreter	expects code instances that compiling makes (stock --compile=min fails the same way)
-worlds	test/worlds.jl:313	interpreter	expects code instances that compiling makes (stock --compile=min fails the same way)
-worlds	test/worlds.jl:341 (outside @test, from test/worlds.jl:242)	interpreter	expects code instances that compiling makes (stock --compile=min fails the same way)
-worlds	test/worlds.jl:344	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
-worlds	test/worlds.jl:361	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
-worlds	test/worlds.jl:377	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
-worlds	test/worlds.jl:409	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
-worlds	test/worlds.jl:430	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
-worlds	test/worlds.jl:434	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
-worlds	test/worlds.jl:435	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
-worlds	test/worlds.jl:436	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
-worlds	test/worlds.jl:437	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
-worlds	test/worlds.jl:457	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
-worlds	test/worlds.jl:458	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
-worlds	test/worlds.jl:460 (outside @test)	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
-worlds	test/worlds.jl:461	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
-worlds	test/worlds.jl:462	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
-worlds	test/worlds.jl:463 (outside @test)	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
-worlds	test/worlds.jl:464	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
-worlds	test/worlds.jl:465	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
