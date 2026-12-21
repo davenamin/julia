@@ -174,6 +174,8 @@ function lookup(ip::Base.InterpreterIP)
     res = Vector{StackFrame}(undef, length(scopes))
     inlined = false
     def_local = def
+    # `scopes` runs from the frame's own code inward; list the innermost first, as
+    # `lookup(::Ptr{Cvoid})` does
     for i in eachindex(scopes)
         lno = scopes[i]
         if inlined
@@ -182,7 +184,7 @@ function lookup(ip::Base.InterpreterIP)
         else
             def_local = linfo
         end
-        res[i] = StackFrame(IRShow.normalize_method_name(lno.method), lno.file, lno.line,
+        res[end - i + 1] = StackFrame(IRShow.normalize_method_name(lno.method), lno.file, lno.line,
             def_local, false, inlined, 0)
         inlined = true
     end
