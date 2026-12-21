@@ -547,7 +547,8 @@ static const char *pkg_decompress_selftest_src =
     "let\n"
     "  PE = Pkg.PlatformEngines\n"
     "  PE.can_spawn() && error(\"expected can_spawn() == false on iOS\")\n"
-    "  Base.JLOptions().compile_enabled == 3 || error(\"expected compile_enabled == 3\")\n"
+    "  Base.JLOptions().compile_enabled == 3 || ccall(:jl_get_LLVM_VERSION, UInt32, ()) == 0 ||\n"
+    "      error(\"expected the interpreter: --compile=min, or no codegen\")\n"
     "  gz = UInt8[0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x03,\n"
     "             0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x57, 0xc8, 0xcc, 0x2f, 0x56,\n"
     "             0x48, 0xaf, 0xca, 0x2c, 0xe0, 0x02, 0x00, 0x4f, 0x89, 0x21,\n"
@@ -658,11 +659,28 @@ int main(int argc, char **argv)
     int rc = 0;
 
     if (default_mode) {
-        jl_value_t *ce = jl_eval_string("Base.JLOptions().compile_enabled == 3");
+        // Without codegen, a method the sysimage does not hold is inferred and
+        // its optimized code interpreted (an interpreted code instance whose
+        // source is a CodeInfo); --compile=min would leave inference off.
+        jl_value_t *ce = jl_eval_string(
+            "let m = Module()\n"
+            "  f = Core.eval(m, :(f(x) = x + 1))\n"
+            "  Base.invokelatest(f, 1) == 2 || error(\"f(1) != 2\")\n"
+            "  mi = only(Base.specializations(only(methods(f))))\n"
+            "  ci = isdefined(mi, :cache) ? mi.cache : nothing\n"
+            "  ok = false\n"
+            "  while ci !== nothing\n"
+            "    ok |= ci.owner === nothing && Core.Compiler.invoke_api(ci) == 4 &&\n"
+            "          ci.inferred isa Core.CodeInfo\n"
+            "    ci = isdefined(ci, :next) ? ci.next : nothing\n"
+            "  end\n"
+            "  Base.JLOptions().compile_enabled == 1 && ok\n"
+            "end");
         if (jl_exception_occurred() || ce == NULL || !jl_unbox_bool(ce)) {
+            report_exception("default_mode inference check");
             fprintf(stderr,
-                    "simulator-selftest: expected compile_enabled==3 (min) in --default-mode without codegen\n");
-            rc = fail("default_mode compile_enabled check");
+                    "simulator-selftest: expected --default-mode without codegen to interpret inferred code\n");
+            rc = fail("default_mode inference check");
         }
     }
 

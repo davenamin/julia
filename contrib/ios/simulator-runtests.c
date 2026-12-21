@@ -26,10 +26,12 @@
 //             under macOS rules, where mapping executable memory is allowed),
 //             so it is fast but not device-representative.
 //
-//   interp    --compile=min, which is what a device gets: sysimage-baked code
-//             runs natively and everything else goes through the interpreter,
-//             including every `ccall` (src/interpreter-ccall.c).  Much slower,
-//             so keep the selection small.
+//   interp    the interpreter, which is what a device gets: sysimage-baked
+//             code runs natively and everything else goes through the
+//             interpreter, including every `ccall` (src/interpreter-ccall.c).
+//             Without libjulia-codegen (IOS_CODEGEN=0) it runs code type-
+//             inferred and optimized; with it, this selects --compile=min.
+//             Much slower, so keep the selection small.
 //
 // Build (see .github/workflows/ios.yml for the invocation CI uses):
 //
@@ -184,9 +186,10 @@ int main(int argc, char **argv)
     // initialized by libjulia's load-time constructor, so these stick as long
     // as they are set before jl_init.
     //
-    // check_bounds only reaches codegen (src/cgutils.cpp) and the pkgimage
-    // cache flags, so under `interp` it changes nothing that runs; it is set
-    // in both modes anyway so the two differ only in execution mode.
+    // check_bounds reaches the optimizer (which keeps bounds checks under
+    // `@inbounds` when it is on), codegen (src/cgutils.cpp) and the pkgimage
+    // cache flags; it is set in both modes so the two differ only in execution
+    // mode.
     jl_options.check_bounds = JL_OPTIONS_CHECK_BOUNDS_ON;
     jl_options.depwarn      = JL_OPTIONS_DEPWARN_ERROR;
     jl_options.startupfile  = JL_OPTIONS_STARTUPFILE_OFF;

@@ -95,16 +95,17 @@ void julia_ios_set_paths(const char *resources_path,
 // writable_depot_path non-NULL but uncreatable, or an exception during
 // jl_init).
 //
-// On PHYSICAL DEVICES this defaults Julia to interpreter fallback
-// (--compile=min): the iOS JIT prohibition means the first compilation of
-// a method not baked into the sysimage would crash the app, and a crash
-// during App Store review is a Guideline 2.1 rejection.  Sysimage-baked
-// code is unaffected (it runs natively); only non-baked code interprets.
-// Call julia_ios_enable_jit() beforehand to opt out (development only).
-// On the SIMULATOR, the JIT is kept when libjulia-codegen.framework is
-// present (IOS_CODEGEN=1 builds); when built with the default IOS_CODEGEN=0
-// (no libjulia-codegen.framework alongside Julia.framework), interpreter
-// fallback is selected automatically there too.
+// Sysimage-baked code runs natively; code that is not baked runs in the
+// interpreter.  When built with the default IOS_CODEGEN=0 (no
+// libjulia-codegen.framework alongside Julia.framework), there is no JIT on
+// device or simulator: such code is type-inferred and its optimized form
+// interpreted.  With IOS_CODEGEN=1, on PHYSICAL DEVICES this defaults Julia
+// to interpreter fallback (--compile=min, lowered code interpreted): the iOS
+// JIT prohibition means the first compilation of a method not baked into the
+// sysimage would crash the app, and a crash during App Store review is a
+// Guideline 2.1 rejection.  Call julia_ios_enable_jit() beforehand to opt out
+// (development only).  On the SIMULATOR, an IOS_CODEGEN=1 build keeps the
+// JIT.
 //
 // On PHYSICAL DEVICES this also sets jl_options.heap_size_hint to 75% of
 // os_proc_available_memory() when heap_size_hint is still 0, so the GC runs
@@ -132,9 +133,11 @@ int julia_ios_init_with_paths(const char *framework_path,
                               const char *writable_depot_path);
 
 // Force interpreter fallback (--compile=min) for code that is not baked
-// into the sysimage.  MUST be called before julia_ios_init_with_paths /
-// jl_init (but after the Julia framework is loaded, which dyld has done
-// by the time any app code runs).
+// into the sysimage, in a build with libjulia-codegen.framework
+// (IOS_CODEGEN=1).  Without it there is no JIT, and code that is not baked is
+// interpreted already, type-inferred first: this then does nothing.  MUST be
+// called before julia_ios_init_with_paths / jl_init (but after the Julia
+// framework is loaded, which dyld has done by the time any app code runs).
 //
 // Why: iOS forbids third-party apps from allocating executable memory,
 // so Julia's JIT cannot run on a physical device — the first call to a
@@ -143,12 +146,13 @@ int julia_ios_init_with_paths(const char *framework_path,
 // native speed, and anything else runs (slowly) in the interpreter
 // instead of crashing.
 //
-// NOTE: on physical devices julia_ios_init_with_paths applies this mode BY
-// DEFAULT (a JIT crash during App Store review is a Guideline 2.1 rejection;
-// see julia_ios_enable_jit for the opt-out).  Calling this explicitly is
-// therefore only needed to (a) get interpreter semantics on the SIMULATOR,
-// e.g. to reproduce device behavior during development, or (b) force the
-// mode when initializing via raw jl_init* instead of the helper.
+// NOTE: on physical devices with codegen julia_ios_init_with_paths applies
+// this mode BY DEFAULT (a JIT crash during App Store review is a Guideline 2.1
+// rejection; see julia_ios_enable_jit for the opt-out).  Calling this
+// explicitly is therefore only needed to (a) get interpreter semantics on an
+// IOS_CODEGEN=1 SIMULATOR, e.g. to reproduce device behavior during
+// development, or (b) force the mode when initializing via raw jl_init*
+// instead of the helper.
 void julia_ios_set_interpreter_fallback(void);
 
 // Opt OUT of the device-default interpreter fallback: keep the JIT enabled
