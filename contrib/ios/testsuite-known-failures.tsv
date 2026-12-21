@@ -34,7 +34,66 @@
 Compiler/codegen	Compiler/test/codegen.jl:36	codegen	code_llvm/code_native, which need the code generator
 Compiler/codegen	Compiler/test/codegen.jl:124 (outside @test, from Compiler/test/codegen.jl:25)	codegen	code_llvm/code_native, which need the code generator
 Compiler/codegen	Compiler/test/codegen.jl:126	codegen	code_llvm/code_native, which need the code generator
-Compiler/inference	Compiler/test/inference.jl:3 (outside @test)	codegen	code_llvm/code_native, which need the code generator; stops the rest of the file
+Compiler/codegen	Compiler/test/codegen.jl:221	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:223 (outside @test, from Compiler/test/codegen.jl:25)	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:224	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:255 (outside @test, from Compiler/test/codegen.jl:25)	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:360	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:362	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:364	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:385 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:387	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:388	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:389	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:419	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+Compiler/codegen	Compiler/test/codegen.jl:421 (outside @test, from Compiler/test/codegen.jl:25)	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:432 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:511	codegen	a child julia that runs code_llvm, which needs the code generator
+Compiler/codegen	Compiler/test/codegen.jl:534 (outside @test, from Compiler/test/codegen.jl:25)	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:597	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:605	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:613	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:620	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:629	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:637	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:684 (outside @test, from Compiler/test/codegen.jl:25)	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:685	codegen	the layout of S41438's body is allocated by get_llvm (codegen.jl:684), which needs the code generator; without one it stays NULL
+Compiler/codegen	Compiler/test/codegen.jl:686	codegen	the layout of S41438's body is allocated by get_llvm (codegen.jl:684), which needs the code generator; without one it stays NULL
+Compiler/codegen	Compiler/test/codegen.jl:737 (outside @test, from Compiler/test/codegen.jl:739)	codegen	dlopens libjulia-codegen, which an IOS_CODEGEN=0 build does not have
+Compiler/codegen	Compiler/test/codegen.jl:813	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:814	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:827	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:828	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:832	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:843	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:850	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:867	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:881	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+Compiler/codegen	Compiler/test/codegen.jl:892	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+Compiler/codegen	Compiler/test/codegen.jl:897	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+Compiler/codegen	Compiler/test/codegen.jl:927 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:967	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:1080	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:1084	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:1112 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:1118 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:1125 (outside @test, from Compiler/test/codegen.jl:25)	codegen	code_llvm/code_native, which need the code generator
+Compiler/codegen	Compiler/test/codegen.jl:1151	codegen	code_llvm/code_native, which need the code generator
+Compiler/inference	Compiler/test/inference.jl:431 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+Compiler/inference	Compiler/test/inference.jl:436 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+Compiler/inference	Compiler/test/inference.jl:449 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+Compiler/inference	Compiler/test/inference.jl:1137 (outside @test, from Compiler/test/inference.jl:1138)	codegen	code_llvm/code_native, which need the code generator
+Compiler/inference	Compiler/test/inference.jl:1329 (outside @test, from Compiler/test/inference.jl:1271)	interpreter	precompile() infers nothing when compilation is off, so the code cache has no entry for the method instance (stock --compile=min agrees)
+Compiler/inference	Compiler/test/inference.jl:1330 (outside @test, from Compiler/test/inference.jl:1271)	interpreter	precompile() infers nothing when compilation is off, so the code cache has no entry for the method instance (stock --compile=min agrees)
+Compiler/inference	Compiler/test/inference.jl:1331 (outside @test, from Compiler/test/inference.jl:1271)	interpreter	precompile() infers nothing when compilation is off, so the code cache has no entry for the method instance (stock --compile=min agrees)
+Compiler/inference	Compiler/test/inference.jl:1332 (outside @test, from Compiler/test/inference.jl:1271)	interpreter	precompile() infers nothing when compilation is off, so the code cache has no entry for the method instance (stock --compile=min agrees)
+Compiler/inference	Compiler/test/inference.jl:1333 (outside @test, from Compiler/test/inference.jl:1271)	interpreter	precompile() infers nothing when compilation is off, so the code cache has no entry for the method instance (stock --compile=min agrees)
+Compiler/inference	Compiler/test/inference.jl:1334 (outside @test, from Compiler/test/inference.jl:1271)	interpreter	precompile() infers nothing when compilation is off, so the code cache has no entry for the method instance (stock --compile=min agrees)
+Compiler/inference	Compiler/test/inference.jl:1335 (outside @test, from Compiler/test/inference.jl:1271)	interpreter	precompile() infers nothing when compilation is off, so the code cache has no entry for the method instance (stock --compile=min agrees)
+Compiler/inference	Compiler/test/inference.jl:1336 (outside @test, from Compiler/test/inference.jl:1271)	interpreter	precompile() infers nothing when compilation is off, so the code cache has no entry for the method instance (stock --compile=min agrees)
+Compiler/inference	Compiler/test/inference.jl:1357 (outside @test, from Compiler/test/inference.jl:1271)	interpreter	precompile() infers nothing when compilation is off, so the code cache has no entry for the method instance (stock --compile=min agrees)
+Compiler/inference	Compiler/test/inference.jl:4542	interpreter	counts the specializations that inferring the call makes; interpreted, the call is not inferred (stock --compile=min agrees)
+Compiler/inference	Compiler/test/inference.jl:4549	interpreter	counts the specializations that inferring the call makes; interpreted, the call is not inferred (stock --compile=min agrees)
 Compiler/inline	Compiler/test/inline.jl:330	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 Compiler/inline	Compiler/test/inline.jl:331	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 Compiler/inline	Compiler/test/inline.jl:1446	interpreter	counts finalizers that optimized code inlines at the end of an object's life; interpreted, they run only when the GC collects (so does --compile=min on Linux with this port's interpreter; stock --compile=min segfaults at line 2229 of this file)
@@ -73,7 +132,25 @@ InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:561	codegen	code_llvm/
 InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:574	codegen	code_llvm/code_native, which need the code generator
 InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:578	codegen	code_llvm/code_native, which need the code generator
 InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:582	codegen	code_llvm/code_native, which need the code generator
-InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:655 (outside @test, from stdlib/InteractiveUtils/test/runtests.jl:665)	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:688 (outside @test, from stdlib/InteractiveUtils/test/runtests.jl:665)	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:689 (outside @test, from stdlib/InteractiveUtils/test/runtests.jl:665)	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:700	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:701	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:702	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:703	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:798 (outside @test)	ios	clipboard() runs pbcopy, which iOS does not have; in the simulator the host's pbcopy runs and finds no pasteboard
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:804 (outside @test)	ios	clipboard() runs pbcopy, which iOS does not have; in the simulator the host's pbcopy runs and finds no pasteboard
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:884 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:980	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:983	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:986	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:989	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:1001	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:1004	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:1007	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:1010	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:1015 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:1022	codegen	code_llvm/code_native, which need the code generator
 LLD_jll	stdlib/LLD_jll/test/runtests.jl:6	not-shipped	the lld executable: iOS ships no build of it
 LLD_jll	stdlib/LLD_jll/test/runtests.jl:8	not-shipped	the lld executable: iOS ships no build of it
 Libdl	stdlib/Libdl/test/runtests.jl:18	ios	libjulia-internal ships as libjulia-internal.framework/libjulia-internal, with no .dylib name
@@ -133,6 +210,8 @@ SparseArrays/higherorderfns	stdlib/SparseArrays/test/higherorderfns.jl:367	inter
 SparseArrays/higherorderfns	stdlib/SparseArrays/test/higherorderfns.jl:387	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 SparseArrays/sparsematrix_ops	stdlib/SparseArrays/test/sparsematrix_ops.jl:615	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 TOML	stdlib/TOML/test/toml_test.jl:8 (outside @test, from stdlib/TOML/test/utils/utils.jl:37)	not-shipped	unpacks its test data with the 7z executable: iOS ships no build of it
+TOML	stdlib/TOML/test/toml_test.jl:48 (outside @test)	not-shipped	its test data, which toml_test.jl:8 unpacks with the 7z executable: iOS ships no build of it
+TOML	stdlib/TOML/test/toml_test.jl:96 (outside @test)	not-shipped	its test data, which toml_test.jl:8 unpacks with the 7z executable: iOS ships no build of it
 Unicode	stdlib/Unicode/test/runtests.jl:288	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 Zstd_jll	stdlib/Zstd_jll/test/runtests.jl:5 (outside @test)	not-shipped	the zstd executable: iOS ships no build of it
 arrayops	test/arrayops.jl:2808	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
@@ -150,12 +229,18 @@ backtrace	test/backtrace.jl:387 (outside @test, from test/backtrace.jl:361)	code
 binaryplatforms	test/binaryplatforms.jl:302	not-shipped	libgfortran: iOS ships no build of it
 bitset	test/bitset.jl:73	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 boundscheck	test/boundscheck.jl:5 (outside @test)	interpreter	boundscheck_exec.jl:35 expects bounds checks elided by compiling with --check-bounds=auto (stock --compile=min agrees); boundscheck.jl runs it in a child
+boundscheck	test/boundscheck.jl:9 (outside @test)	interpreter	boundscheck_exec.jl expects bounds checks elided by compiling with --check-bounds=auto or no; interpreted code checks every bound (stock --compile=min agrees); boundscheck.jl runs it in a child per --check-bounds value
+boundscheck	test/boundscheck.jl:13 (outside @test)	interpreter	boundscheck_exec.jl expects bounds checks elided by compiling with --check-bounds=auto or no; interpreted code checks every bound (stock --compile=min agrees); boundscheck.jl runs it in a child per --check-bounds value
 boundscheck	test/boundscheck_exec.jl:35	interpreter	boundscheck_exec.jl:35 expects bounds checks elided by compiling with --check-bounds=auto (stock --compile=min agrees); boundscheck.jl runs it in a child
+boundscheck	test/boundscheck_exec.jl:41	interpreter	boundscheck_exec.jl expects bounds checks elided by compiling with --check-bounds=auto or no; interpreted code checks every bound (stock --compile=min agrees); boundscheck.jl runs it in a child per --check-bounds value
+boundscheck	test/boundscheck_exec.jl:258	codegen	code_llvm/code_native, which need the code generator
 broadcast	test/broadcast.jl:1045	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 broadcast	test/broadcast.jl:1074	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 broadcast	test/broadcast.jl:1086	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 broadcast	test/broadcast.jl:1208	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 ccall	test/ccall.jl:1703 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+ccall	test/ccall.jl:1964 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+ccall	test/ccall.jl:1978 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 cmdlineargs	test/cmdlineargs.jl:256	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
 cmdlineargs	test/cmdlineargs.jl:257	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
 cmdlineargs	test/cmdlineargs.jl:258	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
@@ -176,6 +261,9 @@ cmdlineargs	test/cmdlineargs.jl:608	interpreter	--code-coverage is counted by co
 cmdlineargs	test/cmdlineargs.jl:619	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
 cmdlineargs	test/cmdlineargs.jl:640	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
 cmdlineargs	test/cmdlineargs.jl:663	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
+cmdlineargs	test/cmdlineargs.jl:1137	codegen	more than one --cpu-target is rejected as the code generator sets up its target machine; without the code generator nothing checks, so julia starts
+cmdlineargs	test/cmdlineargs.jl:1139	codegen	more than one --cpu-target is rejected as the code generator sets up its target machine; without the code generator nothing checks, so julia starts
+cmdlineargs	test/cmdlineargs.jl:1458	codegen	--output-o writes native code, which needs the code generator
 compileall	test/compileall.jl:57	codegen	--compile=all --output-o writes native code
 core	test/core.jl:252	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
 core	test/core.jl:259	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
@@ -185,7 +273,23 @@ core	test/core.jl:283	interpreter	issue 59327: no inferred specializations, so `
 core	test/core.jl:287	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
 core	test/core.jl:296	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
 core	test/core.jl:300	interpreter	issue 59327: no inferred specializations, so `specializations` is one MethodInstance (stock --compile=min agrees)
-core	test/core.jl:4896 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+core	test/core.jl:4910 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+core	test/core.jl:4925 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+core	test/core.jl:4936 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+core	test/core.jl:4955 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+core	test/core.jl:4967 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+core	test/core.jl:4978 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+core	test/core.jl:4991 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+core	test/core.jl:5004 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+core	test/core.jl:5018 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+core	test/core.jl:5284	codegen	code_llvm/code_native, which need the code generator
+core	test/core.jl:8184	codegen	Base.Experimental.@force_compile asks for its top-level block to be compiled; without the code generator it is interpreted, so the interpreter's frames are in its backtrace (stock --compile=min agrees)
+core	test/core.jl:8688	interpreter	invoking a CodeInstance throws once a method it calls is redefined, which invalidates it; an interpreted CodeInstance records no backedges, so nothing invalidates it (stock --compile=min agrees)
+core	test/core.jl:8689	interpreter	invoking a CodeInstance throws once a method it calls is redefined, which invalidates it; an interpreted CodeInstance records no backedges, so nothing invalidates it (stock --compile=min agrees)
+core	test/core.jl:8696	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
+core	test/core.jl:8837	interpreter	issue 52533: compiled, a value the function has let go is not rooted at its GC.gc(), so the finalizer runs; an interpreted frame keeps every value it has set rooted until it returns (stock --compile=min agrees)
+core	test/core.jl:8838	interpreter	issue 52533: compiled, a value the function has let go is not rooted at its GC.gc(), so the finalizer runs; an interpreted frame keeps every value it has set rooted until it returns (stock --compile=min agrees)
+core	test/core.jl:8858	interpreter	issue 52533: compiled, a value the function has let go is not rooted at its GC.gc(), so the finalizer runs; an interpreted frame keeps every value it has set rooted until it returns (stock --compile=min agrees)
 errorshow	test/errorshow.jl:805 (outside @test)	interpreter	long StackOverflowError traces: interpreted frames recurse differently (stock --compile=min fails these and more)
 errorshow	test/errorshow.jl:904 (outside @test)	interpreter	long StackOverflowError traces: interpreted frames recurse differently (stock --compile=min fails these and more)
 fastmath	test/fastmath.jl:6 (outside @test)	codegen	code_llvm/code_native, which need the code generator
@@ -195,13 +299,47 @@ file	test/file.jl:2242	simulator	getusername: the simulator's passwd database ha
 gc	test/gc.jl:49	interpreter	issue 54275: the interpreter keeps an unused call result rooted in its frame (stock --compile=min grows the same)
 intrinsics	test/intrinsics.jl:608 (outside @test, from test/intrinsics.jl:609)	codegen	llvmcall, which needs the code generator
 libLLVM_jll	stdlib/libLLVM_jll/test/runtests.jl:3 (outside @test)	not-shipped	libLLVM: no codegen, so iOS ships no build of it
+libLLVM_jll	stdlib/libLLVM_jll/test/runtests.jl:7	not-shipped	libLLVM: no codegen, so iOS ships no build of it
 llvmcall	test/llvmcall.jl:47	codegen	llvmcall, which needs the code generator or code_llvm
 llvmcall	test/llvmcall.jl:64	codegen	llvmcall, which needs the code generator or code_llvm
 llvmcall	test/llvmcall.jl:78	codegen	llvmcall, which needs the code generator or code_llvm
 llvmcall	test/llvmcall.jl:79	codegen	llvmcall, which needs the code generator or code_llvm
 llvmcall	test/llvmcall.jl:92	codegen	llvmcall, which needs the code generator or code_llvm
 llvmcall	test/llvmcall.jl:93 (outside @test)	codegen	llvmcall, which needs the code generator or code_llvm
+llvmcall	test/llvmcall.jl:94	codegen	llvmcall, which needs the code generator or code_llvm
+llvmcall	test/llvmcall.jl:107	codegen	llvmcall, which needs the code generator or code_llvm
+llvmcall	test/llvmcall.jl:130	codegen	llvmcall, which needs the code generator or code_llvm
+llvmcall	test/llvmcall.jl:144 (outside @test, from test/llvmcall.jl:134)	codegen	llvmcall, which needs the code generator or code_llvm
+llvmcall	test/llvmcall.jl:156 (outside @test)	codegen	llvmcall, which needs the code generator or code_llvm
+llvmcall	test/llvmcall.jl:173	codegen	llvmcall, which needs the code generator or code_llvm
+llvmcall	test/llvmcall.jl:186	codegen	llvmcall, which needs the code generator or code_llvm
+llvmcall	test/llvmcall.jl:197	codegen	llvmcall, which needs the code generator or code_llvm
+llvmcall	test/llvmcall.jl:205 (outside @test)	codegen	libllvmcalltest holds LLVM IR for llvmcall to load, which needs the code generator; it is not staged
+llvmcall	test/llvmcall.jl:207 (outside @test)	codegen	llvmcall IR read from libllvmcalltest (see llvmcall.jl:205), which needs the code generator
+llvmcall	test/llvmcall.jl:212	codegen	llvmcall, which needs the code generator or code_llvm
+llvmcall	test/llvmcall.jl:219 (outside @test)	codegen	libllvmcalltest holds LLVM IR for llvmcall to load, which needs the code generator; it is not staged
+llvmcall	test/llvmcall.jl:220 (outside @test)	codegen	libllvmcalltest holds LLVM IR for llvmcall to load, which needs the code generator; it is not staged
+llvmcall	test/llvmcall.jl:222 (outside @test)	codegen	llvmcall IR read from libllvmcalltest (see llvmcall.jl:205), which needs the code generator
+llvmcall	test/llvmcall.jl:223 (outside @test)	codegen	llvmcall IR read from libllvmcalltest (see llvmcall.jl:205), which needs the code generator
+llvmcall	test/llvmcall.jl:225	codegen	llvmcall, which needs the code generator or code_llvm
+llvmcall	test/llvmcall.jl:274	codegen	a child julia given an llvmcall of another target's intrinsic: llvmcall, which needs the code generator
+llvmcall	test/llvmcall.jl:319	codegen	llvmcall, which needs the code generator or code_llvm
+llvmcall	test/llvmcall.jl:320	codegen	llvmcall, which needs the code generator or code_llvm
 llvmcall2	test/llvmcall2.jl:9 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+llvmcall2	test/llvmcall2.jl:10	codegen	llvmcall, which needs the code generator or code_llvm
+llvmcall2	test/llvmcall2.jl:42	codegen	expects the code generator's error for a malformed llvmcall; without it, any llvmcall fails with "`llvmcall` requires the compiler"
+llvmcall2	test/llvmcall2.jl:51	codegen	expects the code generator's error for a malformed llvmcall; without it, any llvmcall fails with "`llvmcall` requires the compiler"
+llvmcall2	test/llvmcall2.jl:52	codegen	expects the code generator's error for a malformed llvmcall; without it, any llvmcall fails with "`llvmcall` requires the compiler"
+llvmcall2	test/llvmcall2.jl:53	codegen	expects the code generator's error for a malformed llvmcall; without it, any llvmcall fails with "`llvmcall` requires the compiler"
+llvmcall2	test/llvmcall2.jl:54	codegen	expects the code generator's error for a malformed llvmcall; without it, any llvmcall fails with "`llvmcall` requires the compiler"
+llvmcall2	test/llvmcall2.jl:55	codegen	expects the code generator's error for a malformed llvmcall; without it, any llvmcall fails with "`llvmcall` requires the compiler"
+llvmcall2	test/llvmcall2.jl:56	codegen	expects the code generator's error for a malformed llvmcall; without it, any llvmcall fails with "`llvmcall` requires the compiler"
+llvmcall2	test/llvmcall2.jl:57	codegen	expects the code generator's error for a malformed llvmcall; without it, any llvmcall fails with "`llvmcall` requires the compiler"
+llvmcall2	test/llvmcall2.jl:58	codegen	expects the code generator's error for a malformed llvmcall; without it, any llvmcall fails with "`llvmcall` requires the compiler"
+llvmcall2	test/llvmcall2.jl:60	codegen	expects the code generator's error for a malformed llvmcall; without it, any llvmcall fails with "`llvmcall` requires the compiler"
+llvmcall2	test/llvmcall2.jl:61	codegen	expects the code generator's error for a malformed llvmcall; without it, any llvmcall fails with "`llvmcall` requires the compiler"
+llvmcall2	test/llvmcall2.jl:64 (outside @test, from test/llvmcall2.jl:66)	codegen	the JLJIT API is the code generator's
+llvmcall2	test/llvmcall2.jl:83	codegen	llvmcall, which needs the code generator or code_llvm
 loading	test/loading.jl:1614	pkgimages	CacheFlags: --pkgimages=yes becomes existing without codegen, so use_pkgimages is never 1
 loading	test/loading.jl:1635	pkgimages	CacheFlags: --pkgimages=yes becomes existing without codegen, so use_pkgimages is never 1
 loading	test/loading.jl:1860	pkgimages	--pkgimages=yes becomes existing without codegen, so no object cache file is generated or loaded
@@ -247,6 +385,7 @@ opaque_closure	test/opaque_closure.jl:141	interpreter	an opaque closure's return
 opaque_closure	test/opaque_closure.jl:148	interpreter	an opaque closure's return type is narrowed to the one inference finds when it is compiled; interpreted, nothing infers it, so the type keeps its declared bound (stock --compile=min agrees)
 opaque_closure	test/opaque_closure.jl:415	interpreter	an opaque closure's return type is narrowed to the one inference finds when it is compiled; interpreted, nothing infers it, so the type keeps its declared bound (stock --compile=min agrees)
 opaque_closure	test/opaque_closure.jl:464 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+opaque_closure	test/opaque_closure.jl:478 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 p7zip_jll	stdlib/p7zip_jll/test/runtests.jl:6	not-shipped	the 7z executable: iOS ships no build of it
 path	test/path.jl:366	simulator	homedir() without HOME asks the passwd database, which has no entry for the runner's uid
 precompile	test/precompile.jl:677	pkgimages	no object cache (.dylib) is made without codegen
@@ -315,7 +454,25 @@ tuple	test/tuple.jl:448	interpreter	an @allocated/@allocations bound met by comp
 tuple	test/tuple.jl:479	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 tuple	test/tuple.jl:794	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 vecelement	test/vecelement.jl:113 (outside @test, from test/vecelement.jl:91)	codegen	llvmcall, which needs the code generator
+vecelement	test/vecelement.jl:123 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 worlds	test/worlds.jl:285	interpreter	expects code instances that compiling makes (stock --compile=min fails the same way)
 worlds	test/worlds.jl:290	interpreter	expects code instances that compiling makes (stock --compile=min fails the same way)
 worlds	test/worlds.jl:313	interpreter	expects code instances that compiling makes (stock --compile=min fails the same way)
 worlds	test/worlds.jl:341 (outside @test, from test/worlds.jl:242)	interpreter	expects code instances that compiling makes (stock --compile=min fails the same way)
+worlds	test/worlds.jl:344	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
+worlds	test/worlds.jl:361	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
+worlds	test/worlds.jl:377	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
+worlds	test/worlds.jl:409	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
+worlds	test/worlds.jl:430	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
+worlds	test/worlds.jl:434	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
+worlds	test/worlds.jl:435	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
+worlds	test/worlds.jl:436	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
+worlds	test/worlds.jl:437	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
+worlds	test/worlds.jl:457	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
+worlds	test/worlds.jl:458	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
+worlds	test/worlds.jl:460 (outside @test)	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
+worlds	test/worlds.jl:461	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
+worlds	test/worlds.jl:462	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
+worlds	test/worlds.jl:463 (outside @test)	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
+worlds	test/worlds.jl:464	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)
+worlds	test/worlds.jl:465	interpreter	expects code instances that compiling makes, and their invalidation (stock --compile=min fails the same way)

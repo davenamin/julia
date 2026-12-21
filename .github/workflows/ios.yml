@@ -1378,10 +1378,11 @@ jobs:
       IOS_TEST_TIMEOUT_MINUTES: 150
       # Test sets that finish, but too close to that limit for it to tell
       # them from a hang, each with a limit of its own (TEST=MINUTES, space
-      # separated).  Profile has taken 116 to 137 minutes interpreted.  With
-      # room to finish, a timeout of its fails the job, where listing its
-      # timeouts as known would excuse a hang in it too.
-      IOS_TEST_TIMEOUT_FOR: Profile=210
+      # separated).  Profile has taken 116 to 137 minutes interpreted, and
+      # SparseArrays/sparsevector 145 (run 50641625264).  With room to
+      # finish, a timeout of theirs fails the job, where listing their
+      # timeouts as known would excuse a hang in them too.
+      IOS_TEST_TIMEOUT_FOR: Profile=210 SparseArrays/sparsevector=210
       # No test set starts past this point, and every one still running is
       # cut off by it, so results upload inside the job's timeout.
       IOS_TEST_BUDGET_MINUTES: 270

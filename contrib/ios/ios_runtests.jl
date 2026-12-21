@@ -135,8 +135,11 @@ function ios_eval_statements(m::Module, stmts, loc::LineNumberNode)
             end
             ios_eval_statements(inner, ex.args[3].args, loc)
             try
-                Base.invokelatest(isdefined, inner, :__init__) &&
-                    Base.invokelatest(getglobal(inner, :__init__))
+                # Looked up in the latest world: the statements just evaluated
+                # defined it after this function began to run.
+                init = Base.invokelatest(isdefined, inner, :__init__) ?
+                    Base.invokelatest(getglobal, inner, :__init__) : nothing
+                init === nothing || Base.invokelatest(init)
             catch err
                 ios_record_error(err, loc)
             end
@@ -154,6 +157,10 @@ end
 # `Base.include(m, path)`, a statement at a time (see above).
 function ios_include_keep_going(m::Module, path::AbstractString)
     path = abspath(path)
+    # As Base._include does, before any of the file runs.
+    for callback in Base.include_callbacks
+        Base.invokelatest(callback, m, path)
+    end
     ast = Meta.parseall(read(path, String); filename = path)
     # As Base._include does, so that the file's relative includes (and
     # anything else that asks Base.source_path()) resolve against it.
