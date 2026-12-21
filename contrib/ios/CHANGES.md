@@ -351,11 +351,13 @@ merge has to look at even if it never builds for iOS:
   say) was dropped from backtraces and Profile output, and crash reports
   printed no native frames at all.
 - `base/timing.jl` precompiles `gc_bytes(::RefValue{Int64})`, the reading
-  `@allocated` takes on each side of what it measures.  It inlines, so no
-  image compiled it; a JIT compiles it on first use, as it does any method
-  with a `ccall` even under `--compile=min`.  Without one it was interpreted,
-  and the pointer its `ccall` is passed was boxed between the two readings,
-  so every `@allocated` came out 16 bytes high (`intfuncs`' check that
+  `@allocated` takes on each side of what it measures, and marks it
+  `@noinline`.  It inlined, so no image compiled it; a JIT compiles it on
+  first use, as it does any method with a `ccall` even under
+  `--compile=min`.  Without one it was interpreted, or inlined into the
+  inferred code of `allocated` that the interpreter runs, and the pointer
+  its `ccall` is passed was boxed between the two readings, so every
+  `@allocated` came out 16 or 32 bytes high (`intfuncs`' check that
   `exponent(::BigInt)` does not allocate failed on that alone).
 - The interpreter runs an opaque closure built from optimized IR
   (`OpaqueClosure(::IRCode)`, or from a typed `CodeInfo`) where nothing is
