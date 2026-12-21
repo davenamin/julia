@@ -2444,8 +2444,8 @@ jl_value_t *jl_interpret_foreigncall(jl_value_t *callee, jl_value_t *lib,
         jl_arm64_type_t atypes[JL_CCALL_INLINE_ARGS];
         abi_prepare_call_args(at, argv, nargs, atypes);
         void *fptr = ccall_resolve(callee, lib);
-        if (fptr == NULL)
-            jl_error("ccall: null function pointer");
+        if (fptr == NULL) // as compiled code does: see null_pointer_check in codegen
+            jl_throw(jl_undefref_exception);
         return abi_invoke_foreigncall(fptr, rt, &rt_abi, atypes, argv, nargs, nreq, gc_safe);
     }
 
@@ -2456,7 +2456,7 @@ jl_value_t *jl_interpret_foreigncall(jl_value_t *callee, jl_value_t *lib,
         abi_prepare_call_args(at, argv, nargs, atypes);
         void *fptr = ccall_resolve(callee, lib);
         if (fptr == NULL)
-            jl_error("ccall: null function pointer");
+            jl_throw(jl_undefref_exception);
         result = abi_invoke_foreigncall(fptr, rt, &rt_abi, atypes, argv, nargs, nreq, gc_safe);
     }
     JL_CATCH {

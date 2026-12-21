@@ -233,7 +233,8 @@ directory is separate from `deps/patches/` because the two namespaces overlap
   handles, and automatic foreign-thread adoption (`jl_adopt_thread`).
   Non-pointerfree struct returns, atomic fields, inline `Union` fields,
   unsupported `llvm.*` intrinsics, and non-C calling conventions raise a
-  descriptive error.  Other platforms keep the original behaviour, including
+  descriptive error; a null function pointer raises `UndefRefError`, as
+  compiled code does.  Other platforms keep the original behaviour, including
   raising before any argument is evaluated.
 - `jitlayers.cpp` — on device builds with `IOS_CODEGEN=1`, raise a Julia
   error naming the method (`JL_NORETURN`) when code generation is attempted,
