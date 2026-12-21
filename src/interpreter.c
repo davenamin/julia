@@ -699,7 +699,12 @@ static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip,
             }
         }
         else if (jl_is_returnnode(stmt)) {
-            return eval_value(jl_returnnode_value(stmt), s);
+            jl_value_t *retval = jl_returnnode_value(stmt);
+            // optimized code marks code it found unreachable with a ReturnNode
+            // without a value, where compiled code traps
+            if (retval == NULL)
+                jl_error("reached code that inference found unreachable");
+            return eval_value(retval, s);
         }
         else if (jl_is_upsilonnode(stmt)) {
             jl_value_t *val = jl_fieldref_noalloc(stmt, 0);
@@ -1019,10 +1024,12 @@ jl_value_t *NOINLINE jl_fptr_interpret_call(jl_value_t *f, jl_value_t **args, ui
     jl_task_t *ct = jl_current_task;
     size_t world = ct->world_age;
     jl_code_info_t *src = NULL;
-    // A code instance of an external AbstractInterpreter is run from its own source
-    // (see jl_compile_codeinst_fallback): the method instance's is not what it was made from.
-    jl_value_t *code = codeinst->owner != jl_nothing &&
-                       jl_is_code_info(jl_atomic_load_relaxed(&codeinst->inferred)) ?
+    // A code instance is run from its own source when it has one (see
+    // jl_compile_codeinst_fallback): without codegen, the inferred and optimized code
+    // compiling would have run; for an external AbstractInterpreter, the only code that
+    // is what it was made from. Otherwise run its method instance's lowered code.
+    jl_value_t *inferred = jl_atomic_load_relaxed(&codeinst->inferred);
+    jl_value_t *code = inferred != NULL && jl_is_code_info(inferred) ?
         (jl_value_t*)codeinst : jl_code_or_ci_for_interpreter(mi, world);
     jl_code_instance_t *ci = NULL;
     if (jl_is_code_instance(code)) {
