@@ -452,7 +452,13 @@ merge has to look at even if it never builds for iOS:
   It gave the method's `CodeInfo`, which `show_spec_linfo` prints as
   "top-level scope", so every interpreted method frame printed as top-level
   code.  This is stock Julia's behaviour under `--compile=min`, and iOS
-  interprets everything not baked into the sysimage.
+  interprets everything not baked into the sysimage.  It also lists the
+  frames of functions inlined into interpreted optimized code innermost
+  first, the frame's own function last and not marked inlined, as compiled
+  frames are listed; it listed them outermost first, so a trace read as if
+  the frame's own function had been called by the functions inlined into
+  it.  Upstream reaches that only for opaque closures built from optimized
+  code and external `AbstractInterpreter`s' code instances.
 - `jl_subtype` (`subtype.c`) answers at once that a tuple type is a subtype
   of `Tuple`.  Dispatch asks this of each tuple passed to a method that takes
   `::Tuple` or a `@nospecialize`d tuple, `iterate(::Tuple, ::Int)` among them,
