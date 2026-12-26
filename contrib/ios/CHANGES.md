@@ -613,8 +613,9 @@ because the expensive pieces are shared:
    single-process test driver, and a `--compile=all` image under
    `--compile=min` for the `gf.c` change — and publishes `usr/` (plus the
    clang static analyzer plugins) for the iOS jobs.
-3. **`ios-sim`** builds the simulator slice (`IOS_CODEGEN=1`), verifies no
-   GPL SuiteSparse frameworks were emitted, validates the generated
+3. **`ios-sim`** builds the simulator slice (`IOS_CODEGEN=1`) once the test
+   suite (5.) is done, so as not to compete with it for macOS runners,
+   verifies no GPL SuiteSparse frameworks were emitted, validates the generated
    `Package.swift` manifest and `libgit2`'s OpenSSL + SecTrust linkage, runs
    `simulator-selftest` (44 interpreted `ccall`/`@cfunction`/`llvmcall`
    positive + error-reporting cases, 13 Apple Clang-compiled ARM64 ABI
@@ -636,14 +637,17 @@ because the expensive pieces are shared:
 5. **`ios-sim-nocodegen-suite`** runs Julia's test suite against that one
    build, one shard per runner and one simulator process per test set, so a
    crash or hang costs only that set.  A shard GitHub drops before it starts
-   (no macOS runner to be had) is run once more by
-   **`ios-sim-nocodegen-suite-retry`**.  **`ios-sim-nocodegen-report`** merges
+   (no macOS runner to be had) is run twice more, by
+   **`ios-sim-nocodegen-suite-retry`** and **`-retry-twice`**, as a dropped
+   build is.  Re-run failed jobs keeps every build and shard any attempt
+   ran, and tries the rest at once.  **`ios-sim-nocodegen-report`** merges
    the shards into one job summary.  Nothing is skipped: a set that fails,
    errors, crashes, times out, or never starts because its shard ran out of
    time or was never run fails the run and is listed.
-6. **`ios-build`** builds the device slice with the default `IOS_CODEGEN=0`
-   and verifies the artifacts (arm64 `IOS` platform, `Package.swift`, `libgit2`
-   OpenSSL + SecTrust, no GPL SuiteSparse, no `libjulia-codegen`/`libLLVM`).
+6. **`ios-build`** builds the device slice with the default `IOS_CODEGEN=0`,
+   also after the test suite, and verifies the artifacts (arm64 `IOS`
+   platform, `Package.swift`, `libgit2` OpenSSL + SecTrust, no GPL
+   SuiteSparse, no `libjulia-codegen`/`libLLVM`).
 
 The iOS jobs take hours and are opt-in: start them from the Actions tab,
 put `[run-ios]` in a PR title, or put `[run-ios]` in the commit message of a
