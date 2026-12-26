@@ -83,11 +83,8 @@ Compiler/inference	Compiler/test/inference.jl:431 (outside @test)	codegen	code_l
 Compiler/inference	Compiler/test/inference.jl:436 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 Compiler/inference	Compiler/test/inference.jl:449 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 Compiler/inference	Compiler/test/inference.jl:1137 (outside @test, from Compiler/test/inference.jl:1138)	codegen	code_llvm/code_native, which need the code generator
-Compiler/inline	Compiler/test/inline.jl:160	interpreter	without codegen a callee with native code in the image, here getindex, is called rather than inlined (see Compiler/src/ssair/inlining.jl), so it is not inlined
-Compiler/inline	Compiler/test/inline.jl:325	interpreter	without codegen a callee with native code in the image, here getindex, is called rather than inlined (see Compiler/src/ssair/inlining.jl), so it is not inlined
 Compiler/inline	Compiler/test/inline.jl:330	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 Compiler/inline	Compiler/test/inline.jl:331	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-Compiler/inline	Compiler/test/inline.jl:821	interpreter	without codegen a callee with native code in the image, here getindex, is called rather than inlined (see Compiler/src/ssair/inlining.jl), so it is not inlined
 Compiler/inline	Compiler/test/inline.jl:1446	interpreter	counts finalizers that optimized code inlines at the end of an object's life; interpreted, they run only when the GC collects (so does --compile=min on Linux with this port's interpreter; stock --compile=min segfaults at line 2229 of this file)
 Compiler/inline	Compiler/test/inline.jl:1479	interpreter	counts finalizers that optimized code inlines at the end of an object's life; interpreted, they run only when the GC collects (so does --compile=min on Linux with this port's interpreter; stock --compile=min segfaults at line 2229 of this file)
 Compiler/inline	Compiler/test/inline.jl:1499	interpreter	counts finalizers that optimized code inlines at the end of an object's life; interpreted, they run only when the GC collects (so does --compile=min on Linux with this port's interpreter; stock --compile=min segfaults at line 2229 of this file)
@@ -97,9 +94,8 @@ Compiler/inline	Compiler/test/inline.jl:1560	interpreter	counts finalizers that 
 Compiler/inline	Compiler/test/inline.jl:1579	interpreter	counts finalizers that optimized code inlines at the end of an object's life; interpreted, they run only when the GC collects (so does --compile=min on Linux with this port's interpreter; stock --compile=min segfaults at line 2229 of this file)
 Compiler/inline	Compiler/test/inline.jl:1605	interpreter	counts finalizers that optimized code inlines at the end of an object's life; interpreted, they run only when the GC collects (so does --compile=min on Linux with this port's interpreter; stock --compile=min segfaults at line 2229 of this file)
 Compiler/inline	Compiler/test/inline.jl:2129	interpreter	counts finalizers that optimized code inlines at the end of an object's life; interpreted, they run only when the GC collects (so does --compile=min on Linux with this port's interpreter; stock --compile=min segfaults at line 2229 of this file)
-Compiler/inline	Compiler/test/inline.jl:2179	interpreter	without codegen a callee with native code in the image, here UInt32(::Char), is called rather than inlined (see Compiler/src/ssair/inlining.jl), so it is not inlined
+Compiler/inline	Compiler/test/inline.jl:2179	interpreter	without codegen a callee with native code in the image and a body over 32 statements, here UInt32(::Char), is called rather than inlined (see Compiler/src/ssair/inlining.jl), so it is not inlined
 Compiler/inline	Compiler/test/inline.jl:2296	codegen	Base.Experimental.@force_compile: compiled, escape analysis inlines the finalizer where the object's life ends; interpreted, it runs only when the GC collects
-Compiler/irpasses	Compiler/test/irpasses.jl:308	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 CompilerSupportLibraries_jll	stdlib/CompilerSupportLibraries_jll/test/runtests.jl:6	not-shipped	libgcc_s, libgfortran, libstdc++ and libgomp: iOS ships no build of it
 CompilerSupportLibraries_jll	stdlib/CompilerSupportLibraries_jll/test/runtests.jl:7	not-shipped	libgcc_s, libgfortran, libstdc++ and libgomp: iOS ships no build of it
 CompilerSupportLibraries_jll	stdlib/CompilerSupportLibraries_jll/test/runtests.jl:8	not-shipped	libgcc_s, libgfortran, libstdc++ and libgomp: iOS ships no build of it
@@ -199,7 +195,6 @@ Zstd_jll	stdlib/Zstd_jll/test/runtests.jl:5 (outside @test)	not-shipped	the zstd
 arrayops	test/arrayops.jl:2808	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 backtrace	test/backtrace.jl:387 (outside @test, from test/backtrace.jl:361)	codegen	llvmcall, which needs the code generator
 binaryplatforms	test/binaryplatforms.jl:302	not-shipped	libgfortran: iOS ships no build of it
-bitset	test/bitset.jl:73	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 boundscheck	test/boundscheck.jl:5 (outside @test)	interpreter	boundscheck_exec.jl:35 expects bounds checks elided by compiling with --check-bounds=auto (stock --compile=min agrees); boundscheck.jl runs it in a child
 boundscheck	test/boundscheck.jl:9 (outside @test)	interpreter	boundscheck_exec.jl expects bounds checks elided by compiling with --check-bounds=auto or no; interpreted code checks every bound (stock --compile=min agrees); boundscheck.jl runs it in a child per --check-bounds value
 boundscheck	test/boundscheck.jl:13 (outside @test)	interpreter	boundscheck_exec.jl expects bounds checks elided by compiling with --check-bounds=auto or no; interpreted code checks every bound (stock --compile=min agrees); boundscheck.jl runs it in a child per --check-bounds value
@@ -316,7 +311,6 @@ math	test/math.jl:114	interpreter	an @allocated/@allocations bound met by compil
 math	test/math.jl:1869	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 misc	test/misc.jl:1556	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 misc	test/misc.jl:1558	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-misc	test/misc.jl:1564	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 misc	test/misc.jl:1579	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 numbers	test/numbers.jl:2968	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 offsetarray	test/offsetarray.jl:662	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
@@ -338,14 +332,13 @@ precompile	test/precompile.jl:895	interpreter	ci.inferred is not kept as compres
 precompile	test/precompile.jl:930	interpreter	Memory{T} roots that inferring push! for a package's types adds to the method, tagged with that package; interpreted, those calls infer nothing, so none are added (stock --compile=min agrees)
 precompile	test/precompile.jl:931	interpreter	Memory{T} roots that inferring push! for a package's types adds to the method, tagged with that package; interpreted, those calls infer nothing, so none are added (stock --compile=min agrees)
 precompile	test/precompile.jl:933	interpreter	Memory{T} roots that inferring push! for a package's types adds to the method, tagged with that package; interpreted, those calls infer nothing, so none are added (stock --compile=min agrees)
-precompile	test/precompile.jl:1238	interpreter	counts the specializations of findfirst for a package's type that its precompile workload saves in its cache; interpreted, it saves none (stock --compile=min agrees)
-precompile	test/precompile.jl:2391	interpreter	looks for the code instance of repl_cmd(::Int, ::String) that inferring the package's code saves into its cache; interpreted, none is made (stock --compile=min agrees)
+precompile	test/precompile.jl:1718	pkgimages	expects a valid code instance for callq after the method it calls is redefined later in the package: a package image re-infers what precompiling invalidated while compiling its native code, a .ji without native code keeps it invalid (stock 1.13.5 with --pkgimages=no fails both)
+precompile	test/precompile.jl:1720	pkgimages	expects a valid code instance for callqnc after the method it calls is redefined later in the package: a package image re-infers what precompiling invalidated while compiling its native code, a .ji without native code keeps it invalid (stock 1.13.5 with --pkgimages=no fails both)
 precompile	test/precompile.jl:2530	pkgimages	no object cache (.dylib) is made without codegen
 precompile	test/precompile.jl:2618	pkgimages	a cache with no object file records opt_level 0 (base/loading.jl)
 precompile	test/precompile.jl:2669	pkgimages	no native code is loaded with a cache, so a precompiled Core method has no invoke pointer
 precompile	test/precompile.jl:2960	codegen	a package that uses llvmcall
 precompile	test/precompile.jl:3075	interpreter	calling a macro interpreted caches a specialization of it, and the file has expanded big"..." by then (stock --compile=min agrees)
-precompile	test/precompile.jl:3081	interpreter	--trace-compile prints the precompile statement for the call it interprets; compiled, there is none to print (stock --compile=min agrees)
 precompile	test/precompile.jl:4334	codegen	--output-o writes native code, which needs the code generator
 precompile	test/precompile.jl:4335	codegen	--output-o writes native code, which needs the code generator
 precompile	test/precompile.jl:4336	codegen	--output-o writes native code, which needs the code generator
@@ -354,8 +347,6 @@ precompile	test/precompile.jl:4347	codegen	--output-o writes native code, which 
 precompile	test/precompile.jl:4355	codegen	--output-o writes native code, which needs the code generator
 precompile	test/precompile.jl:4365	codegen	--output-o writes native code, which needs the code generator
 precompile	test/precompile_utils.jl:6 (outside @test)	codegen	loading a package whose top level runs llvmcall: precompiling it ends with "`llvmcall` requires the compiler" (llvmcall validation, after its test/precompile.jl:2960)
-precompile	test/precompile_utils.jl:6 (outside @test, from test/precompile.jl:1140)	interpreter	asserts two specializations of a method, one made by inferring a caller; interpreted, only the one called is made, and the typeassert stops the testset (stock --compile=min agrees)
-precompile	test/precompile_utils.jl:6 (outside @test, from test/precompile.jl:1692)	interpreter	asserts the one specialization of a method that compiled callers make; interpreted, there are several, and the typeassert stops the testset (stock --compile=min agrees)
 ranges	test/ranges.jl:2112	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 ranges	test/ranges.jl:2113	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 ranges	test/ranges.jl:2645 (outside @test, from test/ranges.jl:2661)	codegen	code_llvm/code_native, which need the code generator
@@ -385,7 +376,6 @@ sorting	test/sorting.jl:1062	interpreter	an @allocated/@allocations bound met by
 stacktraces	test/stacktraces.jl:96	interpreter	inlined frames of interpreted optimized code carry their method instance, which compiled code's do not (JuliaLang/julia#50082), so a check marked broken for them passes
 stacktraces	test/stacktraces.jl:97	interpreter	inlined frames of interpreted optimized code carry their method instance, which compiled code's do not (JuliaLang/julia#50082), so a check marked broken for them passes
 stacktraces	test/stacktraces.jl:98	interpreter	inlined frames of interpreted optimized code carry their method instance, which compiled code's do not (JuliaLang/julia#50082), so a check marked broken for them passes
-syntax	test/syntax.jl:1968	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 sysinfo	test/sysinfo.jl:10	not-shipped	libLLVM (Base.libllvm_path): iOS ships no build of it
 sysinfo	test/sysinfo.jl:11	not-shipped	libLLVM (Base.libllvm_path): iOS ships no build of it
 sysinfo	test/sysinfo.jl:47 (outside @test)	simulator	username(): the simulator's passwd database has no entry for the runner's uid
