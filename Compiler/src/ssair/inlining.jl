@@ -906,11 +906,12 @@ function resolve_todo(mi::MethodInstance, @nospecialize(info::CallInfo), flag::U
     return InliningTodo(mi, ir, spec_info, debuginfo, effects)
 end
 
-# Without a code generator the code that runs is interpreted, and calling a callee's
-# native code, compiled into an image, costs about as much as interpreting a few
-# statements: inline such a callee only when its body is that small.  An inlined
+# Without a code generator the code that runs is interpreted, and an inlined callee
+# runs in the interpreter what an image holds compiled: call a callee that has native
+# code rather than inline it, unless its body is small enough that the call, which
+# boxes what it returns, costs more (array indexing and the like).  An inlined
 # `llvmcall` would also leave its caller to be interpreted from lowered code.
-const INTERPRETED_MAX_INLINE_NATIVE_STMTS = 4
+const INTERPRETED_MAX_INLINE_NATIVE_STMTS = 32
 function interpreting_prefers_call(ci::CodeInstance, ir::IRCode)
     length(ir.stmts) > INTERPRETED_MAX_INLINE_NATIVE_STMTS || return false
     api = invoke_api(ci)
