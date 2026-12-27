@@ -1022,6 +1022,16 @@ jl_value_t *NOINLINE jl_fptr_interpret_call(jl_value_t *f, jl_value_t **args, ui
     interpreter_state *s;
     jl_method_instance_t *mi = jl_get_ci_mi(codeinst);
     jl_task_t *ct = jl_current_task;
+    size_t last_age = ct->world_age;
+    // A code instance of an opaque closure's method is called with the closure
+    // itself (an `invoke` of it in optimized code, see do_invoke).  As codegen's
+    // entry for such a body does (emit_function), give the body the closure's
+    // captures as its first argument, and run it in the closure's world.
+    jl_opaque_closure_t *oc = NULL;
+    if (jl_is_method(mi->def.value) && mi->def.method->is_for_opaque_closure && jl_is_opaque_closure(f)) {
+        oc = (jl_opaque_closure_t*)f;
+        ct->world_age = oc->world;
+    }
     size_t world = ct->world_age;
     jl_code_info_t *src = NULL;
     // A code instance is run from its own source when it has one (see
@@ -1055,7 +1065,7 @@ jl_value_t *NOINLINE jl_fptr_interpret_call(jl_value_t *f, jl_value_t **args, ui
         size_t defargs = src->nargs;
         int isva = src->isva;
         size_t i;
-        s->locals[0] = f;
+        s->locals[0] = oc ? oc->captures : f;
         assert(isva ? nargs + 2 >= defargs : nargs + 1 == defargs);
         for (i = 1; i < defargs - isva; i++)
             s->locals[i] = args[i - 1];
@@ -1075,6 +1085,12 @@ jl_value_t *NOINLINE jl_fptr_interpret_call(jl_value_t *f, jl_value_t **args, ui
     // codegen compiles it: `latestworld` and top-level-only expressions are
     // statements there (src/codegen.cpp), and misplaced in a function body.
     jl_value_t *r = eval_body(stmts, s, 0, jl_is_module(mi->def.value));
+    if (oc) {
+        locals[0] = r; // GC root
+        JL_GC_PROMISE_ROOTED(r);
+        ct->world_age = last_age;
+        jl_typeassert(r, jl_tparam1(jl_typeof(oc)));
+    }
     JL_GC_POP();
     return r;
 }
