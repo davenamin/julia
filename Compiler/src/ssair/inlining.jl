@@ -910,12 +910,24 @@ end
 # runs in the interpreter what an image holds compiled: call a callee that has native
 # code rather than inline it, unless its body is small enough that the call, which
 # boxes what it returns, costs more (array indexing and the like).  An inlined
-# `llvmcall` would also leave its caller to be interpreted from lowered code.
+# `llvmcall` would also leave its caller to be interpreted from lowered code.  A
+# callee with a `ccall` is called whatever its size: interpreted, the `ccall` boxes
+# the values it converts before it calls, and `@allocated` counted the pointer that
+# its second reading of the allocation counter (`gc_bytes`) is passed.
 const INTERPRETED_MAX_INLINE_NATIVE_STMTS = 32
 function interpreting_prefers_call(ci::CodeInstance, ir::IRCode)
-    length(ir.stmts) > INTERPRETED_MAX_INLINE_NATIVE_STMTS || return false
     api = invoke_api(ci)
     (api == 0 || api == 2 || api == 4) && return false # no native code
+    if length(ir.stmts) <= INTERPRETED_MAX_INLINE_NATIVE_STMTS
+        has_ccall = false
+        for i = 1:length(ir.stmts)
+            if isexpr(ir.stmts[i][:stmt], :foreigncall)
+                has_ccall = true
+                break
+            end
+        end
+        has_ccall || return false
+    end
     return ccall(:jl_get_LLVM_VERSION, UInt32, ()) == 0
 end
 

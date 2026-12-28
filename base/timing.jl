@@ -466,10 +466,10 @@ macro elapsed(ex)
 end
 
 # total number of bytes allocated so far
-# Compiled into the image, and not inlined: where nothing can be compiled at run time,
-# `allocated` is interpreted, and an inlined ccall's pointer argument would be boxed
-# between the two readings and counted in every measurement.
-@noinline gc_bytes(b::Ref{Int64}) = ccall(:jl_gc_get_total_bytes, Cvoid, (Ptr{Int64},), b)
+gc_bytes(b::Ref{Int64}) = ccall(:jl_gc_get_total_bytes, Cvoid, (Ptr{Int64},), b)
+# Compiled into the image for code that is interpreted, where nothing can be compiled at
+# run time: its inliner calls this rather than inline it (see `interpreting_prefers_call`),
+# since the interpreted ccall would box its pointer between the two readings.
 precompile(gc_bytes, (RefValue{Int64},)) || @assert false
 # NOTE: gc_bytes() is deprecated
 function gc_bytes()

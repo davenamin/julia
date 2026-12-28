@@ -351,14 +351,17 @@ merge has to look at even if it never builds for iOS:
   say) was dropped from backtraces and Profile output, and crash reports
   printed no native frames at all.
 - `base/timing.jl` precompiles `gc_bytes(::RefValue{Int64})`, the reading
-  `@allocated` takes on each side of what it measures, and marks it
-  `@noinline`.  It inlined, so no image compiled it; a JIT compiles it on
-  first use, as it does any method with a `ccall` even under
-  `--compile=min`.  Without one it was interpreted, or inlined into the
-  inferred code of `allocated` that the interpreter runs, and the pointer
-  its `ccall` is passed was boxed between the two readings, so every
-  `@allocated` came out 16 or 32 bytes high (`intfuncs`' check that
-  `exponent(::BigInt)` does not allocate failed on that alone).
+  `@allocated` takes on each side of what it measures.  It inlined, so no
+  image compiled it; a JIT compiles it on first use, as it does any method
+  with a `ccall` even under `--compile=min`.  Without one it was
+  interpreted, or inlined into the inferred code of `allocated` that the
+  interpreter runs, and the pointer its `ccall` is passed was boxed between
+  the two readings, so every `@allocated` came out 16 or 32 bytes high
+  (`intfuncs`' check that `exponent(::BigInt)` does not allocate failed on
+  that alone).  Without codegen the inliner calls it instead (see below).
+  Compiled code still inlines it: marked `@noinline`, its `Ref`s escaped
+  to the call and were allocated, and compiled `@allocated` counted 32
+  bytes for code that allocates nothing (`Compiler/codegen`).
 - The interpreter runs an opaque closure built from optimized IR
   (`OpaqueClosure(::IRCode)`, or from a typed `CodeInfo`) where nothing is
   compiled.  Such a closure's method has no source, only the optimized code
@@ -468,7 +471,10 @@ merge has to look at even if it never builds for iOS:
   among them, are still inlined: called, they cost more than they save (a
   limit of four statements made tests built on indexing up to 70% slower).
   It also keeps an image's `llvmcall`s out of interpreted callers, which they
-  would send back to their lowered code.  Reflection shows the same code,
+  would send back to their lowered code.  A callee with a `ccall` is called
+  whatever its size: an interpreted `ccall` boxes the values it converts,
+  and `@allocated`'s reading of the allocation counter (`gc_bytes`) counted
+  its own pointer.  Reflection shows the same code,
   so `Compiler/inline`'s check that `UInt32(::Char)` is inlined fails.
 - Lowering (`ast.scm`, `jlfrontend.scm`) keeps a generated function body's
   gensyms clear of its argument names.  Gensyms are reused from one top-level
