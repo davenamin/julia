@@ -454,7 +454,9 @@ merge has to look at even if it never builds for iOS:
   compiled code traps, rather than dereference the missing value; and
   `jl_code_requires_compiler` (`toplevel.c`) recognizes an `llvmcall` whose
   call holds the intrinsic itself, as optimized code can, not only a
-  reference to it.  Inference rewrites a top-level thunk in place (one with a
+  reference to it.  It does only without codegen: with it, top-level code
+  that holds the intrinsic is interpreted, as in stock Julia, so that its
+  `llvmcall` reports that it must be compiled (`llvmcall`).  Inference rewrites a top-level thunk in place (one with a
   loop, or `@force_compile`); without codegen the thunk's lowered code is
   copied first and run instead if the optimized code needs the code
   generator.

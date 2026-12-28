@@ -412,8 +412,12 @@ static void expr_attributes(jl_value_t *v, jl_array_t *body, int *has_ccall, int
         else if (jl_is_quotenode(f)) {
             called = jl_quotenode_value(f);
         }
-        else if (((jl_datatype_t*)jl_typeof(f))->super == jl_builtin_type) {
-            // optimized code can hold the callee itself
+        else if (jl_get_LLVM_VERSION() == 0 &&
+                 ((jl_datatype_t*)jl_typeof(f))->super == jl_builtin_type) {
+            // Without codegen the interpreter runs optimized code, which can hold the
+            // callee itself.  With codegen, interpret an expression that holds one, as
+            // `eval(Expr(:call, Core.Intrinsics.llvmcall, ...))` does, so that its
+            // llvmcall reports that it must be compiled.
             called = f;
         }
         if (called != NULL) {
