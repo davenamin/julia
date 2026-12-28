@@ -2,11 +2,11 @@ name: Linux test suite
 
 # This branch built as a desktop julia (no IOS=1, the default configuration)
 # and Julia's own test suite run on it, beside the same suite run on
-#   * v1.13.5, the commit this branch is based on, built from source the
+#   * v1.13.6, the commit this branch is based on, built from source the
 #     same way on the same kind of runner, and
-#   * the official 1.13.5 Linux binary,
+#   * the official 1.13.6 Linux binary,
 # all with the same selection, split, worker count and seed.  A test that
-# fails on v1.13.5 too is the runner's or the source build's; one that fails
+# fails on v1.13.6 too is the runner's or the source build's; one that fails
 # only on the branch is the branch's.
 #
 # Both source trees are built for the CPU targets of the official x86_64
@@ -26,7 +26,7 @@ name: Linux test suite
 
 on:
   push:
-    branches: [llm/epic-cerf-bk9qy9, ios-port-rebase-1.13.5]
+    branches: [llm/epic-cerf-bk9qy9, ios-port-rebase-1.13.6]
   workflow_dispatch:
 
 concurrency:
@@ -39,9 +39,9 @@ permissions:
 env:
   SHARDS: 4
   WORKERS: 2
-  # v1.13.5; this repository does not carry the tag, but the branch's
+  # v1.13.6; this repository does not carry the tag, but the branch's
   # history holds the commit.
-  UPSTREAM_COMMIT: f7631d187504626452bee31f4609bbd0ffbcad16
+  UPSTREAM_COMMIT: e9123f2d814de7ce2a51aca25d9bb27e58381829
   CPU_TARGET: generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1);x86-64-v4,-rdrnd,base(1)
 
 jobs:
@@ -53,14 +53,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tree: [branch, v1.13.5]
+        tree: [branch, v1.13.6]
         shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ matrix.tree == 'branch' && github.sha || env.UPSTREAM_COMMIT }}
 
-      # The shard script, which v1.13.5 does not have.
+      # The shard script, which v1.13.6 does not have.
       - uses: actions/checkout@v4
         with:
           path: .ci
@@ -104,7 +104,7 @@ jobs:
               $tests --buildroot="$PWD" --seed="0x$(printf '%x' "$GITHUB_RUN_ID")"
 
   binary:
-    name: Official 1.13.5 binary (shard ${{ matrix.shard }})
+    name: Official 1.13.6 binary (shard ${{ matrix.shard }})
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[run-linux]')
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -123,22 +123,22 @@ jobs:
         run: |
           cd "$RUNNER_TEMP"
           base=https://julialang-s3.julialang.org/bin
-          curl -fsSLO --retry 3 "$base/linux/x64/1.13/julia-1.13.5-linux-x86_64.tar.gz"
-          curl -fsSLO --retry 3 "$base/checksums/julia-1.13.5.sha256"
-          grep ' julia-1.13.5-linux-x86_64.tar.gz$' julia-1.13.5.sha256 | sha256sum -c -
-          tar -xzf julia-1.13.5-linux-x86_64.tar.gz
+          curl -fsSLO --retry 3 "$base/linux/x64/1.13/julia-1.13.6-linux-x86_64.tar.gz"
+          curl -fsSLO --retry 3 "$base/checksums/julia-1.13.6.sha256"
+          grep ' julia-1.13.6-linux-x86_64.tar.gz$' julia-1.13.6.sha256 | sha256sum -c -
+          tar -xzf julia-1.13.6-linux-x86_64.tar.gz
           echo "cores: $(nproc)"
 
       - name: Version
         run: |
-          "$RUNNER_TEMP/julia-1.13.5/bin/julia" --startup-file=no \
+          "$RUNNER_TEMP/julia-1.13.6/bin/julia" --startup-file=no \
               -e 'using InteractiveUtils; versioninfo(); println(Base.GIT_VERSION_INFO.commit)'
 
       - name: Test suite
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          jl="$RUNNER_TEMP/julia-1.13.5"
+          jl="$RUNNER_TEMP/julia-1.13.6"
           tests=$("$jl/bin/julia" --startup-file=no .github/linux-test-shard.jl "$jl/share/julia/test" "$SHARDS" "$SHARD")
           echo "shard $SHARD of $SHARDS: $tests"
           export JULIA_CPU_THREADS="$WORKERS"
