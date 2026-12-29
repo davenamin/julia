@@ -873,6 +873,10 @@ function resolve_todo(mi::MethodInstance, result::Union{Nothing,InferenceResult,
         interpreting_prefers_call(inferred_result, ir) &&
             return compileable_specialization(edge, effects, et, info, state)
     else
+        # A result of this inference (a constant-propagated one, say) can stand for a
+        # code instance that has native code: decide before the source is taken apart.
+        interpreting_prefers_call(edge, local_result_stmts(src)) &&
+            return compileable_specialization(edge, effects, et, info, state)
         ir, spec_info, debuginfo = retrieve_ir_for_inlining(mi, src, preserve_local_sources)
     end
     add_inlining_edge!(et, edge)
@@ -915,13 +919,15 @@ end
 # the values it converts before it calls, and `@allocated` counted the pointer that
 # its second reading of the allocation counter (`gc_bytes`) is passed.
 const INTERPRETED_MAX_INLINE_NATIVE_STMTS = 32
-function interpreting_prefers_call(ci::CodeInstance, ir::IRCode)
+interpreting_prefers_call(ci::CodeInstance, ir::IRCode) = interpreting_prefers_call(ci, ir.stmts.stmt)
+function interpreting_prefers_call(ci::CodeInstance, stmts::Union{Nothing,Vector{Any}})
+    stmts === nothing && return false
     api = invoke_api(ci)
     (api == 0 || api == 2 || api == 4) && return false # no native code
-    if length(ir.stmts) <= INTERPRETED_MAX_INLINE_NATIVE_STMTS
+    if length(stmts) <= INTERPRETED_MAX_INLINE_NATIVE_STMTS
         has_ccall = false
-        for i = 1:length(ir.stmts)
-            if isexpr(ir.stmts[i][:stmt], :foreigncall)
+        for stmt in stmts
+            if isexpr(stmt, :foreigncall)
                 has_ccall = true
                 break
             end
@@ -930,6 +936,14 @@ function interpreting_prefers_call(ci::CodeInstance, ir::IRCode)
     end
     return ccall(:jl_get_LLVM_VERSION, UInt32, ()) == 0
 end
+# the statements of a local inference result, as `retrieve_ir_for_inlining` would inline them
+local_result_stmts(src::CodeInfo) = src.code
+local_result_stmts(ir::IRCode) = ir.stmts.stmt
+function local_result_stmts(opt::OptimizationState)
+    result = opt.optresult
+    return result === nothing ? local_result_stmts(opt.src) : result.ir.stmts.stmt
+end
+local_result_stmts(@nospecialize src) = nothing
 
 function validate_sparams(sparams::SimpleVector)
     for i = 1:length(sparams)
