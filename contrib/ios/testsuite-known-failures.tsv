@@ -350,7 +350,6 @@ reduce	test/reduce.jl:743	interpreter	an @allocated/@allocations bound met by co
 reducedim	test/reducedim.jl:132	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 reflection	test/reflection.jl:1115 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 rounding	timeout	slow	outlives the 150-minute limit interpreted
-sorting	test/sorting.jl:100	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 sorting	test/sorting.jl:1039	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 sorting	test/sorting.jl:1040	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 sorting	test/sorting.jl:1049	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
@@ -372,8 +371,6 @@ sysinfo	test/sysinfo.jl:10	not-shipped	libLLVM (Base.libllvm_path): iOS ships no
 sysinfo	test/sysinfo.jl:11	not-shipped	libLLVM (Base.libllvm_path): iOS ships no build of it
 sysinfo	test/sysinfo.jl:47 (outside @test)	simulator	username(): the simulator's passwd database has no entry for the runner's uid
 threads	test/threads.jl:328	simulator	a julia started with an environment of its own that has no HOME: the simulator's passwd database has no entry for the runner's uid, so homedir() has nothing for the default depot and Base's init exits 1 (stock julia does the same for a uid with no passwd entry)
-tuple	test/tuple.jl:448	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-tuple	test/tuple.jl:479	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 tuple	test/tuple.jl:794	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 vecelement	test/vecelement.jl:113 (outside @test, from test/vecelement.jl:91)	codegen	llvmcall, which needs the code generator
 vecelement	test/vecelement.jl:123 (outside @test)	codegen	code_llvm/code_native, which need the code generator
