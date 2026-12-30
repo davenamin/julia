@@ -395,7 +395,7 @@
 +
 +## Shared BufferedDecompressStream IO methods ###############################
 +
-+Base.eof(s::BufferedDecompressStream) = fill_output!(s) == 0
++Base.eof(s::BufferedDecompressStream)::Bool = fill_output!(s) == 0
 +Base.iswritable(::BufferedDecompressStream) = false
 +
 +function Base.bytesavailable(s::BufferedDecompressStream)
