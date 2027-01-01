@@ -330,7 +330,6 @@ reduce	test/reduce.jl:46	interpreter	an @allocated/@allocations bound met by com
 reduce	test/reduce.jl:743	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 reducedim	test/reducedim.jl:132	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 reflection	test/reflection.jl:1115 (outside @test)	codegen	code_llvm/code_native, which need the code generator
-rounding	timeout	slow	outlives the 150-minute limit interpreted
 sorting	test/sorting.jl:1039	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 sorting	test/sorting.jl:1040	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 sorting	test/sorting.jl:1049	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)

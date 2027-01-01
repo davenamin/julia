@@ -639,6 +639,14 @@ merge has to look at even if it never builds for iOS:
   `--check-bounds=no`.  The builtins still check memory bounds, so an index
   that `@inbounds` lets through is a `BoundsError` rather than a read past
   the memory.
+- `in(::Integer, ::LinearIndices)` (`base/indices.jl`) compares the integer
+  with the first and last index.  It fell back to the generic `in`, which
+  iterates the indices: compiled, LLVM folds that loop away, but interpreted
+  it is a linear search.  `copyto!(dest, dstart, src, sstart, n)` asks it
+  twice, so `push!(v, a, b)`, or `append!` of a tuple, took time in
+  proportion to the vector's length, and filling a vector that way took
+  quadratic time: `rounding.jl` spent its 150 minutes building its 82680
+  samples.
 - A `ccall` thunk (`emit_plt_thunk`, `ccall.cpp`) built for AArch64 Darwin
   marks its call `tail`.  Elsewhere the call is `musttail`, which LLVM
   rejected there (JuliaLang/julia#44107), so the thunk kept a frame of its

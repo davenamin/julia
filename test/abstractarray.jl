@@ -344,6 +344,32 @@ end
             @test s == "LinearIndices($(axes(B)))"
         end
     end
+
+    # `in` checks the bounds of the contiguous indices instead of searching them
+    @testset "in" begin
+        for R in (LinearIndices(()), LinearIndices((3,)), LinearIndices((0,)),
+                  LinearIndices((2, 3)), LinearIndices((0, 3)),
+                  LinearIndices((Base.IdentityUnitRange(-2:1),)),
+                  LinearIndices((Base.IdentityUnitRange(4:3),)),
+                  LinearIndices((Base.IdentityUnitRange(0:1), Base.OneTo(2))))
+            v = collect(R)
+            for x in -3:7
+                @test (x in R) == (x in v)
+                @test (Int8(x) in R) == (x in v)
+            end
+            @test (true in R) == (1 in v)
+            @test (false in R) == (0 in v)
+            @test (big(2) in R) == (2 in v)
+        end
+        @test 2.0 in LinearIndices((3,))
+        @test 2.5 ∉ LinearIndices((3,))
+        @test typemax(Int) ∉ LinearIndices((3,))
+        @test typemax(UInt) ∉ LinearIndices((3,))
+        n = 10^15
+        @test n in LinearIndices((n,))
+        @test n + 1 ∉ LinearIndices((n,))
+        @test n in LinearIndices((2, n ÷ 2))
+    end
 end
 
 @testset "copy for LinearIndices/CartesianIndices" begin
