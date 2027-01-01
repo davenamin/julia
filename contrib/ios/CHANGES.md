@@ -362,6 +362,21 @@ merge has to look at even if it never builds for iOS:
   table does not have; without LLVM nothing can say, and the runtime's table
   lacks names LLVM takes (`x86-64-v3`), so such a name is taken, as before,
   for the features it lists.
+- The interpreter (`interpreter.c`) counts `--code-coverage` and
+  `--track-allocation` as codegen's instrumentation does (`emit_function`),
+  into the same counters (`coverage.cpp`).  A method's body, an opaque
+  closure's, and a top-level thunk codegen would have compiled (one with
+  loops) count their definition line when they start, each frame of a
+  statement whose line information differs from the one emitted before it
+  (in the order codegen emits statements), and, after such a statement, the
+  bytes allocated since the last count.  Plain top-level code is not
+  counted, as stock Julia, which interprets it, does not count it.  The
+  interpreter counted nothing, so without codegen neither option wrote a
+  file, and under `--compile=min` only compiled code was counted.
+  `cmdlineargs` reads the `.mem` file outside `@test`, which ended the
+  top-level `let` holding the 440 lines of tests after it.  An interpreted
+  frame boxes a value where it makes it, not where it returns it, so its
+  allocations fall on other lines than compiled code's.
 - On SIGQUIT (`jl_fprint_critical_error`, `signal-handling.c`) the
   backtrace of the task the signal stopped names its interpreted frames, as
   those of the other tasks do.  It gave up the task's GC frame chain, where
@@ -493,7 +508,9 @@ merge has to look at even if it never builds for iOS:
   whatever its size: an interpreted `ccall` boxes the values it converts,
   and `@allocated`'s reading of the allocation counter (`gc_bytes`) counted
   its own pointer.  Reflection shows the same code,
-  so `Compiler/inline`'s check that `UInt32(::Char)` is inlined fails.
+  so `Compiler/inline`'s check that `UInt32(::Char)` is inlined fails.  Under
+  `--code-coverage` or `--track-allocation` it inlines as codegen would, so
+  that the interpreter counts the code compiled Julia would run.
 - Lowering (`ast.scm`, `jlfrontend.scm`) keeps a generated function body's
   gensyms clear of its argument names.  Gensyms are reused from one top-level
   expression to the next, and an unnamed argument of a method with optional

@@ -2063,6 +2063,9 @@ JL_DLLEXPORT enum jl_memory_order jl_get_atomic_order_checked(jl_sym_t *order, c
 struct _jl_image_fptrs_t;
 
 JL_DLLEXPORT void jl_write_coverage_data(const char*);
+JL_DLLEXPORT void jl_coverage_register_line(const char *filename, size_t len_filename, int line) JL_NOTSAFEPOINT;
+JL_DLLEXPORT uint64_t *jl_coverage_line_counter(const char *filename, size_t len_filename, int line) JL_NOTSAFEPOINT;
+JL_DLLEXPORT uint64_t *jl_malloc_line_counter(const char *filename, size_t len_filename, int line) JL_NOTSAFEPOINT;
 void jl_write_malloc_log(void);
 
 #if jl_has_builtin(__builtin_unreachable) || defined(_COMPILER_GCC_) || defined(_COMPILER_INTEL_)

@@ -76,6 +76,24 @@ extern "C" JL_DLLEXPORT void jl_coverage_visit_line(const char *filename_, size_
     pthread_mutex_unlock(&coverage_lock);
 }
 
+// The counters codegen's instrumentation adds to, for code that runs without
+// it: the interpreter counts its frames' lines itself (interpreter.c).  NULL
+// for a line that is not counted.
+extern "C" JL_DLLEXPORT void jl_coverage_register_line(const char *filename_, size_t len_filename, int line) JL_NOTSAFEPOINT
+{
+    if (codegen_imaging_mode())
+        return;
+    jl_coverage_alloc_line(StringRef(filename_, len_filename), line);
+}
+
+extern "C" JL_DLLEXPORT uint64_t *jl_coverage_line_counter(const char *filename_, size_t len_filename, int line) JL_NOTSAFEPOINT
+{
+    StringRef filename = StringRef(filename_, len_filename);
+    if (codegen_imaging_mode() || filename == "" || filename == "none" || filename == "no file" || filename == "<missing>" || line < 0)
+        return NULL;
+    return jl_coverage_data_pointer(filename, line);
+}
+
 // Memory allocation log (malloc_log)
 
 static logdata_t mallocData;
@@ -86,6 +104,14 @@ JL_DLLEXPORT uint64_t *jl_malloc_data_pointer(StringRef filename, int line) JL_N
     uint64_t* ret = allocLine(mallocData[filename], line);
     pthread_mutex_unlock(&coverage_lock);
     return ret;
+}
+
+extern "C" JL_DLLEXPORT uint64_t *jl_malloc_line_counter(const char *filename_, size_t len_filename, int line) JL_NOTSAFEPOINT
+{
+    StringRef filename = StringRef(filename_, len_filename);
+    if (codegen_imaging_mode() || filename == "" || filename == "none" || filename == "no file" || filename == "<missing>" || line < 0)
+        return NULL;
+    return jl_malloc_data_pointer(filename, line);
 }
 
 static void clear_log_data(logdata_t &logData, int resetValue) JL_NOTSAFEPOINT

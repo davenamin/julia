@@ -24,6 +24,8 @@ typedef struct {
     size_t ip; // Leak the currently-evaluating statement index to backtrace capture
     int preevaluation; // use special rules for pre-evaluating expressions (deprecated--only for ccall handling)
     int continue_at; // statement index to jump to after leaving exception handler (0 if none)
+    struct _interp_log_t *log; // what this frame counts for --code-coverage and --track-allocation, or NULL
+    int64_t malloc_sync; // for --track-allocation: the bytes allocated before the frame started
 } interpreter_state;
 
 
@@ -71,6 +73,397 @@ extern void JL_GC_ENABLEFRAME(interpreter_state*) JL_NOTSAFEPOINT;
 
 #endif
 
+
+// Code coverage (--code-coverage) and allocation tracking (--track-allocation)
+// of interpreted code, counted as codegen's instrumentation counts them
+// (emit_function, codegen.cpp): a frame adds one to the line its function is
+// defined on, and each statement whose line information differs from the
+// statement before it adds one to each of its frames (its own, and those of
+// the code inlined into it) that differs; after such a statement, the bytes
+// allocated since the last count go to its own line.  Codegen compares each
+// statement with the one before it in the order it emits them, which is
+// control-flow order; here it is the order of the statements, which is the
+// same for most code.  As in stock Julia, plain top-level code is not counted:
+// only a method's body, an opaque closure's, and a top-level thunk that would
+// have been compiled (one with loops).  Each function's counters are found
+// once, and kept.
+
+typedef struct _interp_log_t {
+    jl_value_t *debuginfo; // identify the code: the plan is found by its debuginfo
+    jl_value_t *def;
+    size_t nstmts;
+    uint64_t *entry; // the coverage counter of the definition line
+    uint32_t *cov_start; // statement i adds one to cov[cov_start[i]] ... cov[cov_end[i] - 1]
+    uint32_t *cov_end;
+    uint64_t **cov;
+    uint64_t **mem; // the allocation counter statement i adds to, or NULL
+    int sync; // whether to track allocations at all
+} interp_log_t;
+
+typedef struct {
+    const char *file;
+    size_t filelen;
+    int32_t line;
+    int32_t line0; // for the first statement, the function's entry line too
+    int32_t edgeid;
+    int is_user_code;
+} interp_lineinfo_t;
+
+typedef struct {
+    interp_lineinfo_t *items;
+    size_t len, cap;
+} interp_lineinfos_t;
+
+static void interp_lineinfos_push(interp_lineinfos_t *a, interp_lineinfo_t x) JL_NOTSAFEPOINT
+{
+    if (a->len == a->cap) {
+        a->cap = a->cap ? 2 * a->cap : 8;
+        a->items = (interp_lineinfo_t*)realloc_s(a->items, a->cap * sizeof(*a->items));
+    }
+    a->items[a->len++] = x;
+}
+
+typedef struct {
+    uint64_t **items;
+    size_t len, cap;
+} interp_counters_t;
+
+static void interp_counters_push(interp_counters_t *a, uint64_t *x) JL_NOTSAFEPOINT
+{
+    if (x == NULL)
+        return;
+    if (a->len == a->cap) {
+        a->cap = a->cap ? 2 * a->cap : 16;
+        a->items = (uint64_t**)realloc_s(a->items, a->cap * sizeof(*a->items));
+    }
+    a->items[a->len++] = x;
+}
+
+static int interp_in_user_mod(jl_module_t *mod) JL_NOTSAFEPOINT
+{
+    return !jl_is_submodule(mod, jl_base_module) && !jl_is_submodule(mod, jl_core_module);
+}
+
+static int interp_in_tracked_path(const char *file) JL_NOTSAFEPOINT
+{
+    const char *path = jl_options.tracked_path;
+    return path != NULL && strncmp(file, path, strlen(path)) == 0;
+}
+
+static int interp_do_log(int mode, int in_user_code, int is_tracked) JL_NOTSAFEPOINT
+{
+    return mode == JL_LOG_ALL || (in_user_code && mode == JL_LOG_USER) || (is_tracked && mode == JL_LOG_PATH);
+}
+
+// Record each line `debuginfo` has as one that could be covered (as
+// record_line_exists in emit_function).
+static void interp_record_lines(jl_debuginfo_t *debuginfo, jl_value_t *func, jl_module_t *mod, int mod_is_user) JL_NOTSAFEPOINT
+{
+    if (!jl_is_symbol(debuginfo->def))
+        func = debuginfo->def;
+    for (size_t i = 0; i < jl_svec_len(debuginfo->edges); i++)
+        interp_record_lines((jl_debuginfo_t*)jl_svecref(debuginfo->edges, i), NULL, mod, mod_is_user);
+    while ((jl_value_t*)debuginfo->linetable != jl_nothing)
+        debuginfo = debuginfo->linetable;
+    jl_module_t *modu = func ? jl_debuginfo_module1(func) : NULL;
+    if (modu == NULL)
+        modu = mod;
+    const char *file = jl_debuginfo_file1(debuginfo);
+    if (*file == '\0')
+        file = "<missing>";
+    int is_user_code = modu == mod ? mod_is_user : interp_in_user_mod(modu);
+    if (interp_do_log(jl_options.code_coverage, is_user_code, interp_in_tracked_path(file))) {
+        for (size_t pc = 0; 1; pc++) {
+            struct jl_codeloc_t lineidx = jl_uncompress1_codeloc((jl_value_t*)debuginfo->codelocs, pc);
+            if (lineidx.line == -1)
+                break;
+            if (lineidx.line > 0)
+                jl_coverage_register_line(file, strlen(file), lineidx.line);
+        }
+    }
+}
+
+// The frames of the statement at `pc`, outermost first, appended to `out`, or
+// 0 if its line information is the previous statement's (as update_lineinfo in
+// emit_function).
+static int interp_append_lineinfo(interp_lineinfos_t *out, jl_debuginfo_t *debuginfo, jl_value_t *func, size_t to, size_t pc, jl_module_t *mod, int mod_is_user) JL_NOTSAFEPOINT
+{
+    while (1) {
+        if (!jl_is_symbol(debuginfo->def)) // this is a path
+            func = debuginfo->def; // this is inlined
+        struct jl_codeloc_t lineidx = jl_uncompress1_codeloc((jl_value_t*)debuginfo->codelocs, pc);
+        int32_t i = lineidx.line;
+        if (i < 0) // pc out of range: broken debuginfo?
+            return 0;
+        if (i == 0 && lineidx.to == 0) // no update
+            return 0;
+        if (pc > 0 && (jl_value_t*)debuginfo->linetable != jl_nothing) {
+            // indirection node
+            if (!interp_append_lineinfo(out, debuginfo->linetable, func, to, i, mod, mod_is_user))
+                return 0;
+        }
+        else {
+            // actual node
+            interp_lineinfo_t info;
+            info.edgeid = to;
+            jl_module_t *modu = func ? jl_debuginfo_module1(func) : NULL;
+            if (modu == NULL)
+                modu = mod;
+            info.file = jl_debuginfo_file1(debuginfo);
+            info.line = i;
+            info.line0 = 0;
+            if (pc == 1) {
+                struct jl_codeloc_t lineidx0 = jl_uncompress1_codeloc((jl_value_t*)debuginfo->codelocs, 0);
+                if (lineidx0.line > 0 && info.line != lineidx0.line)
+                    info.line0 = lineidx0.line;
+            }
+            if (*info.file == '\0')
+                info.file = "<missing>";
+            info.filelen = strlen(info.file);
+            info.is_user_code = modu == mod ? mod_is_user : interp_in_user_mod(modu);
+            interp_lineinfos_push(out, info);
+        }
+        to = lineidx.to;
+        if (to == 0)
+            return 1;
+        pc = lineidx.pc;
+        debuginfo = (jl_debuginfo_t*)jl_svecref(debuginfo->edges, to - 1);
+        func = NULL;
+    }
+}
+
+// The order codegen emits `stmts` in (find_next_stmt in emit_function): each
+// block once, a branch's fall-through first and its target after.  Returns
+// the number of statements emitted.
+static size_t interp_emission_order(jl_array_t *stmts, size_t *order) JL_NOTSAFEPOINT
+{
+    size_t nstmts = jl_array_nrows(stmts);
+    // the statements that start a block (the branch targets of emit_function), 1-indexed
+    uint8_t *is_bb = (uint8_t*)calloc_s(nstmts + 2);
+    uint8_t *visited = (uint8_t*)calloc_s(nstmts + 2);
+    size_t phis_start = 1;
+    for (size_t i = 0; i < nstmts; i++) {
+        jl_value_t *stmt = jl_array_ptr_ref(stmts, i);
+        if (jl_is_gotoifnot(stmt)) {
+            is_bb[jl_gotoifnot_label(stmt)] = 1;
+            is_bb[i + 2] = 1;
+        }
+        else if (jl_is_returnnode(stmt)) {
+            is_bb[i + 2] = 1;
+        }
+        else if (jl_is_enternode(stmt)) {
+            is_bb[i + 1] = 1;
+            is_bb[i + 2] = 1;
+            size_t catch_dest = jl_enternode_catch_dest(stmt);
+            if (catch_dest)
+                is_bb[catch_dest] = 1;
+        }
+        else if (jl_is_gotonode(stmt)) {
+            is_bb[jl_gotonode_label(stmt)] = 1;
+            is_bb[i + 2] = 1;
+        }
+        else if (jl_is_phinode(stmt)) {
+            jl_array_t *edges = (jl_array_t*)jl_fieldref_noalloc(stmt, 0);
+            for (size_t j = 0; j < jl_array_nrows(edges); ++j) {
+                size_t edge = jl_array_data(edges, int32_t)[j];
+                if (phis_start <= edge + 1 && edge <= i)
+                    is_bb[edge + 1] = 1;
+            }
+        }
+        if (stmt != jl_nothing && !jl_is_phinode(stmt))
+            phis_start = i + 2;
+    }
+    // each statement pushes at most two
+    size_t *work = (size_t*)malloc_s((2 * nstmts + 1) * sizeof(size_t));
+    size_t nwork = 0, norder = 0;
+    ssize_t seq_next = 0;
+    while (1) {
+        // find_next_stmt(seq_next)
+        if (seq_next >= 0 && (size_t)seq_next < nstmts)
+            work[nwork++] = seq_next;
+        ssize_t cursor = -1;
+        while (nwork > 0) {
+            size_t item = work[--nwork];
+            if (item + 1 > nstmts || !is_bb[item + 1]) {
+                cursor = item;
+                break;
+            }
+            if (visited[item + 1])
+                continue;
+            visited[item + 1] = 1;
+            cursor = item;
+            break;
+        }
+        if (cursor == -1)
+            break;
+        order[norder++] = cursor;
+        jl_value_t *stmt = jl_array_ptr_ref(stmts, cursor);
+        if (jl_is_returnnode(stmt)) {
+            seq_next = -1;
+        }
+        else if (jl_is_gotonode(stmt)) {
+            seq_next = jl_gotonode_label(stmt) - 1;
+        }
+        else if (jl_is_gotoifnot(stmt)) {
+            work[nwork++] = jl_gotoifnot_label(stmt) - 1;
+            seq_next = cursor + 1;
+        }
+        else if (jl_is_enternode(stmt)) {
+            size_t catch_dest = jl_enternode_catch_dest(stmt);
+            if (catch_dest)
+                work[nwork++] = catch_dest - 1;
+            seq_next = cursor + 1;
+        }
+        else {
+            seq_next = cursor + 1;
+        }
+    }
+    free(work);
+    free(visited);
+    free(is_bb);
+    return norder;
+}
+
+// What a frame running `src` counts: `def` is its method, or its module for
+// a top-level thunk.
+static interp_log_t *interp_log_build(jl_code_info_t *src, jl_value_t *def, jl_value_t *func) JL_NOTSAFEPOINT
+{
+    size_t nstmts = jl_array_nrows(src->code);
+    int coverage_mode = jl_options.code_coverage;
+    int malloc_log_mode = jl_options.malloc_log;
+    jl_module_t *mod = jl_is_method(def) ? ((jl_method_t*)def)->module : (jl_module_t*)def;
+    jl_debuginfo_t *debuginfo = (jl_value_t*)src->debuginfo == jl_nothing ? NULL : src->debuginfo;
+    const char *file = "<missing>";
+    int32_t toplineno = -1;
+    if (jl_is_method(def)) {
+        toplineno = ((jl_method_t*)def)->line;
+        file = jl_symbol_name(((jl_method_t*)def)->file);
+    }
+    else if (debuginfo) {
+        jl_debuginfo_t *root = debuginfo;
+        while ((jl_value_t*)root->linetable != jl_nothing)
+            root = root->linetable;
+        file = jl_debuginfo_file(root);
+        struct jl_codeloc_t lineidx = jl_uncompress1_codeloc((jl_value_t*)root->codelocs, 0);
+        toplineno = lineidx.line > 0 ? lineidx.line : 0;
+    }
+    int mod_is_user = interp_in_user_mod(mod);
+    int mod_is_tracked = interp_in_tracked_path(file);
+    interp_log_t *log = (interp_log_t*)calloc_s(sizeof(interp_log_t));
+    log->debuginfo = (jl_value_t*)src->debuginfo;
+    log->def = def;
+    log->nstmts = nstmts;
+    log->sync = interp_do_log(malloc_log_mode, 1, mod_is_tracked);
+    log->cov_start = (uint32_t*)calloc_s((nstmts + 1) * sizeof(uint32_t));
+    log->cov_end = (uint32_t*)calloc_s((nstmts + 1) * sizeof(uint32_t));
+    log->mem = (uint64_t**)calloc_s((nstmts + 1) * sizeof(uint64_t*));
+    int do_malloc = interp_do_log(malloc_log_mode, mod_is_user, mod_is_tracked);
+    if (coverage_mode != JL_LOG_NONE && debuginfo)
+        interp_record_lines(debuginfo, func, mod, mod_is_user);
+    if (interp_do_log(coverage_mode, mod_is_user, interp_in_tracked_path(file)))
+        log->entry = jl_coverage_line_counter(file, strlen(file), toplineno);
+    interp_lineinfo_t topinfo = {file, strlen(file), toplineno, 0, 0, mod_is_user};
+    interp_lineinfos_t prev = {NULL, 0, 0}, cur = {NULL, 0, 0}, next = {NULL, 0, 0};
+    interp_lineinfos_push(&cur, topinfo);
+    interp_counters_t cov = {NULL, 0, 0};
+    size_t *order = (size_t*)malloc_s((nstmts + 1) * sizeof(size_t));
+    size_t norder = interp_emission_order(src->code, order);
+    for (size_t k = 0; k < norder; k++) {
+        size_t i = order[k];
+        log->cov_start[i] = log->cov_end[i] = cov.len;
+        next.len = 0;
+        if (debuginfo == NULL || !interp_append_lineinfo(&next, debuginfo, func, 0, i + 1, mod, mod_is_user))
+            continue;
+        interp_lineinfos_t t = prev;
+        prev = cur;
+        cur = next;
+        next = t;
+        size_t dbg;
+        for (dbg = 0; dbg < cur.len; dbg++) {
+            if (dbg >= prev.len || cur.items[dbg].edgeid != prev.items[dbg].edgeid || cur.items[dbg].line != prev.items[dbg].line)
+                break;
+        }
+        for (; dbg < cur.len; dbg++) {
+            interp_lineinfo_t *d = &cur.items[dbg];
+            if (interp_do_log(coverage_mode, d->is_user_code, interp_in_tracked_path(d->file))) {
+                if (d->line0 != 0 && (dbg >= prev.len || d->edgeid != prev.items[dbg].edgeid || d->line0 != prev.items[dbg].line))
+                    interp_counters_push(&cov, jl_coverage_line_counter(d->file, d->filelen, d->line0));
+                interp_counters_push(&cov, jl_coverage_line_counter(d->file, d->filelen, d->line));
+            }
+        }
+        log->cov_end[i] = cov.len;
+        if (do_malloc)
+            log->mem[i] = jl_malloc_line_counter(cur.items[0].file, cur.items[0].filelen, cur.items[0].line);
+    }
+    free(order);
+    log->cov = cov.items;
+    free(prev.items);
+    free(cur.items);
+    free(next.items);
+    return log;
+}
+
+static htable_t interp_logs;
+static jl_mutex_t interp_logs_lock;
+
+// What a frame running `src` counts, or NULL if neither is asked for.
+static interp_log_t *interp_log_for(jl_code_info_t *src, jl_value_t *def, jl_value_t *func) JL_NOTSAFEPOINT
+{
+    if ((jl_options.code_coverage == JL_LOG_NONE && jl_options.malloc_log == JL_LOG_NONE) || jl_generating_output())
+        return NULL;
+    size_t nstmts = jl_array_nrows(src->code);
+    JL_LOCK_NOGC(&interp_logs_lock);
+    if (interp_logs.table == NULL)
+        htable_new(&interp_logs, 0);
+    interp_log_t *log = (interp_log_t*)ptrhash_get(&interp_logs, src->debuginfo);
+    // a debuginfo freed and another made where it was is another function's
+    if (log == HT_NOTFOUND || log->def != def || log->nstmts != nstmts) {
+        log = interp_log_build(src, def, func);
+        ptrhash_put(&interp_logs, src->debuginfo, log);
+    }
+    JL_UNLOCK_NOGC(&interp_logs_lock);
+    return log;
+}
+
+static void interp_log_add(uint64_t *counter, uint64_t n) JL_NOTSAFEPOINT
+{
+    jl_atomic_fetch_add_relaxed((_Atomic(uint64_t)*)counter, n);
+}
+
+// A frame starts: count the line its function is defined on.
+static void interp_log_enter(interpreter_state *s) JL_NOTSAFEPOINT
+{
+    interp_log_t *log = s->log;
+    if (log->entry)
+        interp_log_add(log->entry, 1);
+    if (log->sync)
+        s->malloc_sync = jl_gc_diff_total_bytes();
+}
+
+// Statement `ip` starts.
+static void interp_log_stmt(interp_log_t *log, size_t ip) JL_NOTSAFEPOINT
+{
+    for (uint32_t i = log->cov_start[ip]; i < log->cov_end[ip]; i++)
+        interp_log_add(log->cov[i], 1);
+}
+
+// Statement `ip` is done: what it and the rest of its line allocated.
+static void interp_log_stmt_done(interp_log_t *log, size_t ip) JL_NOTSAFEPOINT
+{
+    if (log->mem[ip])
+        interp_log_add(log->mem[ip], jl_gc_diff_total_bytes());
+}
+
+// Statement `ip` returns from the frame.
+static void interp_log_return(interpreter_state *s, size_t ip) JL_NOTSAFEPOINT
+{
+    interp_log_t *log = s->log;
+    if (!log->sync)
+        return;
+    int64_t bytes = jl_gc_sync_total_bytes(s->malloc_sync);
+    if (log->mem[ip])
+        interp_log_add(log->mem[ip], bytes);
+}
 
 static jl_value_t *eval_value(jl_value_t *e, interpreter_state *s);
 static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip, int toplevel);
@@ -584,6 +977,10 @@ static size_t eval_phi(jl_array_t *stmts, interpreter_state *s, size_t ns, size_
     // loop instead to make sure exception state is set up properly in case they throw.
     nphiblockstmts = last_phi;
     ip = to + last_phi;
+    if (s->log) {
+        for (unsigned i = 0; i < nphiblockstmts; i++)
+            interp_log_stmt(s->log, to + i);
+    }
     if (nphiblockstmts) {
         jl_value_t **dest = &s->locals[jl_source_nslots(s->src) + to];
         jl_value_t **phis; // = (jl_value_t**)alloca(sizeof(jl_value_t*) * nphiblockstmts);
@@ -690,6 +1087,8 @@ static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip,
             jl_error("`body` expression must terminate in `return`. Use `block` instead.");
         jl_value_t *stmt = jl_array_ptr_ref(stmts, ip);
         assert(!jl_is_phinode(stmt));
+        if (s->log)
+            interp_log_stmt(s->log, ip);
         size_t next_ip = ip + 1;
         if (jl_is_gotonode(stmt)) {
             next_ip = jl_gotonode_label(stmt) - 1;
@@ -709,7 +1108,10 @@ static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip,
             // without a value, where compiled code traps
             if (retval == NULL)
                 jl_error("reached code that inference found unreachable");
-            return eval_value(retval, s);
+            retval = eval_value(retval, s);
+            if (s->log)
+                interp_log_return(s, ip);
+            return retval;
         }
         else if (jl_is_upsilonnode(stmt)) {
             jl_value_t *val = jl_fieldref_noalloc(stmt, 0);
@@ -928,6 +1330,8 @@ static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip,
         else {
             eval_stmt_value(stmt, s);
         }
+        if (s->log && !jl_is_gotonode(stmt) && !jl_is_upsilonnode(stmt))
+            interp_log_stmt_done(s->log, ip);
         ip = eval_phi(stmts, s, ns, next_ip);
     }
     abort();
@@ -1093,7 +1497,11 @@ jl_value_t *NOINLINE jl_fptr_interpret_call(jl_value_t *f, jl_value_t **args, ui
     s->continue_at = 0;
     s->mi = mi;
     s->ci = ci;
+    s->log = interp_log_for(src, mi->def.value, (jl_value_t*)mi);
+    s->malloc_sync = 0;
     JL_GC_ENABLEFRAME(s);
+    if (s->log)
+        interp_log_enter(s);
     // A top-level thunk that jl_toplevel_eval_flex sent to be compiled (it has
     // loops) runs here when there is no codegen.  Run it as top-level code, as
     // codegen compiles it: `latestworld` and top-level-only expressions are
@@ -1163,6 +1571,8 @@ jl_value_t *jl_interpret_opaque_closure(jl_opaque_closure_t *oc, jl_value_t **ar
     s->continue_at = 0;
     s->mi = frame_mi;
     s->ci = frame_ci;
+    s->log = interp_log_for(code, (jl_value_t*)source, frame_mi ? (jl_value_t*)frame_mi : (jl_value_t*)source);
+    s->malloc_sync = 0;
     size_t defargs = source->nargs;
     int isva = source->isva;
     assert(isva ? nargs + 2 >= defargs : nargs + 1 == defargs);
@@ -1173,6 +1583,8 @@ jl_value_t *jl_interpret_opaque_closure(jl_opaque_closure_t *oc, jl_value_t **ar
         s->locals[defargs - 1] = jl_f_tuple(NULL, &args[defargs - 2], nargs + 2 - defargs);
     }
     JL_GC_ENABLEFRAME(s);
+    if (s->log)
+        interp_log_enter(s);
     jl_value_t *r = eval_body(code->code, s, 0, 0);
     locals[0] = r; // GC root
     JL_GC_PROMISE_ROOTED(r);
@@ -1195,6 +1607,8 @@ jl_value_t *NOINLINE jl_interpret_toplevel_thunk(jl_module_t *m, jl_code_info_t 
     s->continue_at = 0;
     s->mi = NULL;
     s->ci = NULL;
+    s->log = NULL; // as stock Julia, which interprets top-level code, does not count it
+    s->malloc_sync = 0;
     JL_GC_ENABLEFRAME(s);
     jl_value_t *r = eval_body(stmts, s, 0, 1);
     JL_GC_POP();
@@ -1217,6 +1631,8 @@ jl_value_t *NOINLINE jl_interpret_toplevel_expr_in(jl_module_t *m, jl_value_t *e
     s->continue_at = 0;
     s->mi = NULL;
     s->ci = NULL;
+    s->log = NULL;
+    s->malloc_sync = 0;
     JL_GC_ENABLEFRAME(s);
     jl_value_t *v = eval_value(e, s);
     assert(v);

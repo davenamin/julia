@@ -714,6 +714,14 @@ let exename = `$(Base.julia_cmd()) --startup-file=no --color=no`
             LH:5
             LF:8
             """)
+
+        # interpreted code is counted too
+        run(`$cov_exename --compile=min -L $inputfile --code-coverage=$covfile --code-coverage -e 0`)
+        got = read(covfile, String)
+        rm(covfile)
+        @test occursin("SF:$(realpath(inputfile))\nDA:3,1\n", got)
+        @test occursin("\nDA:5,0\n", got)
+        @test occursin("\nDA:9,3\n", got)
     end
 
     # --track-allocation
@@ -754,6 +762,15 @@ let exename = `$(Base.julia_cmd()) --startup-file=no --color=no`
         @test popfirst!(got) == "        - end"
         @test popfirst!(got) == "        - f(1.23)"
         @test isempty(got) || got
+    end
+    # interpreted code is counted too
+    mktempdir() do dir
+        inputfile = joinpath(dir, "allocation_file.jl")
+        cp(joinpath(@__DIR__, "testhelpers", "allocation_file.jl"), inputfile)
+        pid = readchomp(`$alloc_exename --compile=min -E "getpid()" -L $inputfile --track-allocation=user`)
+        got = readlines("$inputfile.$pid.mem")
+        @test got[2] == "        - function f(x)"
+        @test occursin(r"^ +\d+     Base\.invokelatest\(g, 0\)$", got[4])
     end
 
 

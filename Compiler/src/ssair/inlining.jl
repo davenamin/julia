@@ -922,6 +922,10 @@ const INTERPRETED_MAX_INLINE_NATIVE_STMTS = 32
 interpreting_prefers_call(ci::CodeInstance, ir::IRCode) = interpreting_prefers_call(ci, ir.stmts.stmt)
 function interpreting_prefers_call(ci::CodeInstance, stmts::Union{Nothing,Vector{Any}})
     stmts === nothing && return false
+    # what the interpreter counts for coverage and allocations is what codegen
+    # counts of the same code, so inline as codegen would
+    opts = JLOptions()
+    (opts.code_coverage != 0 || opts.malloc_log != 0) && return false
     api = invoke_api(ci)
     (api == 0 || api == 2 || api == 4) && return false # no native code
     if length(stmts) <= INTERPRETED_MAX_INLINE_NATIVE_STMTS
