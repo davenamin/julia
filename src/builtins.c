@@ -1793,6 +1793,18 @@ JL_CALLABLE(jl_f_memorynew)
     return (jl_value_t*)jl_alloc_genericmemory(args[0], nel);
 }
 
+// Whether a memoryref builtin checks bounds, as the code generator's
+// memoryref_bounds_check_enabled decides for the intrinsics: a literal `false`
+// for the `boundscheck` argument is the caller's assertion that the index was
+// already checked (as `isassigned(::Array, ::Int)` does under `@inbounds`), and
+// `--check-bounds=no` turns every check off.
+static int memoryref_checks_bounds(jl_value_t *boundscheck)
+{
+    if (boundscheck == jl_false)
+        return 0;
+    return jl_options.check_bounds != JL_OPTIONS_CHECK_BOUNDS_OFF;
+}
+
 JL_CALLABLE(jl_f_memoryrefnew)
 {
     JL_NARGS(memoryrefnew, 1, 3);
@@ -1810,13 +1822,14 @@ JL_CALLABLE(jl_f_memoryrefnew)
         JL_TYPECHK(memoryrefnew, long, args[1]);
         if (nargs == 3)
             JL_TYPECHK(memoryrefnew, bool, args[2]);
+        int boundscheck = memoryref_checks_bounds(nargs == 3 ? args[2] : NULL);
         size_t i = (size_t) jl_unbox_long(args[1]) - 1;
         char *data;
         if (jl_is_genericmemory(args[0])) {
             jl_genericmemory_t *m = (jl_genericmemory_t*)args[0];
             jl_value_t *typ = jl_apply_type((jl_value_t*)jl_genericmemoryref_type, jl_svec_data(((jl_datatype_t*)jl_typetagof(m))->parameters), 3);
             JL_GC_PROMISE_ROOTED(typ); // it is a concrete type
-            if (i >= m->length)
+            if (boundscheck && i >= m->length)
                 jl_bounds_error((jl_value_t*)m, args[1]);
             const jl_datatype_layout_t *layout = ((jl_datatype_t*)jl_typetagof(m))->layout;
             if (layout->flags.arrayelem_isunion || layout->size == 0)
@@ -1831,17 +1844,17 @@ JL_CALLABLE(jl_f_memoryrefnew)
         data = (char*)m->ptr_or_offset;
         const jl_datatype_layout_t *layout = ((jl_datatype_t*)jl_typetagof(mem))->layout;
         if (layout->flags.arrayelem_isboxed) {
-            if (((data - (char*)mem->ptr) / sizeof(jl_value_t*)) + i >= mem->length)
+            if (boundscheck && ((data - (char*)mem->ptr) / sizeof(jl_value_t*)) + i >= mem->length)
                 jl_bounds_error((jl_value_t*)m, args[1]);
             data += sizeof(jl_value_t*) * i;
         }
         else if (layout->flags.arrayelem_isunion || layout->size == 0) {
-            if ((size_t)data + i >= mem->length)
+            if (boundscheck && (size_t)data + i >= mem->length)
                 jl_bounds_error((jl_value_t*)m, args[1]);
             data += i;
         }
         else {
-            if (((data - (char*)mem->ptr) / layout->size) + i >= mem->length)
+            if (boundscheck && ((data - (char*)mem->ptr) / layout->size) + i >= mem->length)
                 jl_bounds_error((jl_value_t*)m, args[1]);
             data += layout->size * i;
         }
@@ -1888,7 +1901,7 @@ JL_CALLABLE(jl_f_memoryrefget)
         if (order == jl_memory_order_notatomic)
             jl_atomic_error("memoryrefget: atomic memory cannot be accessed non-atomically");
     }
-    if (m.mem->length == 0)
+    if (memoryref_checks_bounds(args[2]) && m.mem->length == 0)
         jl_bounds_error_int((jl_value_t*)m.mem, 1);
     return jl_memoryrefget(m, kind == (jl_value_t*)jl_atomic_sym);
 }
@@ -1913,7 +1926,7 @@ JL_CALLABLE(jl_f_memoryrefset)
         if (order == jl_memory_order_notatomic)
             jl_atomic_error("memoryrefset!: atomic memory cannot be written non-atomically");
     }
-    if (m.mem->length == 0)
+    if (memoryref_checks_bounds(args[3]) && m.mem->length == 0)
         jl_bounds_error_int((jl_value_t*)m.mem, 1);
     jl_memoryrefset(m, args[1], kind == (jl_value_t*)jl_atomic_sym);
     return args[1];
@@ -1939,7 +1952,7 @@ JL_CALLABLE(jl_f_memoryref_isassigned)
         if (order == jl_memory_order_notatomic)
             jl_atomic_error("memoryref_isassigned: atomic memory cannot be accessed non-atomically");
     }
-    if (m.mem->length == 0)
+    if (memoryref_checks_bounds(args[2]) && m.mem->length == 0)
         // TODO(jwn): decide on the fences required for ordering here
         return jl_false;
     return jl_memoryref_isassigned(m, kind == (jl_value_t*)jl_atomic_sym);
@@ -1965,7 +1978,7 @@ JL_CALLABLE(jl_f_memoryrefswap)
         if (order == jl_memory_order_notatomic)
             jl_atomic_error("memoryrefswap!: atomic memory cannot be written non-atomically");
     }
-    if (m.mem->length == 0)
+    if (memoryref_checks_bounds(args[3]) && m.mem->length == 0)
         jl_bounds_error_int((jl_value_t*)m.mem, 1);
     return jl_memoryrefswap(m, args[1], kind == (jl_value_t*)jl_atomic_sym);
 }
@@ -1990,7 +2003,7 @@ JL_CALLABLE(jl_f_memoryrefmodify)
         if (order == jl_memory_order_notatomic)
             jl_atomic_error("memoryrefmodify!: atomic memory cannot be written non-atomically");
     }
-    if (m.mem->length == 0)
+    if (memoryref_checks_bounds(args[4]) && m.mem->length == 0)
         jl_bounds_error_int((jl_value_t*)m.mem, 1);
     return jl_memoryrefmodify(m, args[1], args[2], kind == (jl_value_t*)jl_atomic_sym);
 }
@@ -2024,7 +2037,7 @@ JL_CALLABLE(jl_f_memoryrefreplace)
         if (failure_order == jl_memory_order_notatomic)
             jl_atomic_error("memoryrefreplace!: atomic memory cannot be accessed non-atomically");
     }
-    if (m.mem->length == 0)
+    if (memoryref_checks_bounds(args[5]) && m.mem->length == 0)
         jl_bounds_error_int((jl_value_t*)m.mem, 1);
     return jl_memoryrefreplace(m, args[1], args[2], kind == (jl_value_t*)jl_atomic_sym);
 }
@@ -2058,7 +2071,7 @@ JL_CALLABLE(jl_f_memoryrefsetonce)
         if (failure_order == jl_memory_order_notatomic)
             jl_atomic_error("memoryrefsetonce!: atomic memory cannot be accessed non-atomically");
     }
-    if (m.mem->length == 0)
+    if (memoryref_checks_bounds(args[4]) && m.mem->length == 0)
         jl_bounds_error_int((jl_value_t*)m.mem, 1);
     return jl_memoryrefsetonce(m, args[1], kind == (jl_value_t*)jl_atomic_sym);
 }

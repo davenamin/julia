@@ -229,6 +229,23 @@ else
     @test inbounds_isassigned(Int[], 2) == false
 end
 
+# The memoryref builtins, called rather than emitted inline, honor their `boundscheck`
+# argument as codegen does: `false` and --check-bounds=no skip the check
+let memoryrefnew = Base.inferencebarrier(Core.memoryrefnew),
+    memoryref_isassigned = Base.inferencebarrier(Core.memoryref_isassigned)
+    m = Memory{Int}(undef, 2)
+    e = Memory{Int}(undef, 0)
+    @test memoryref_isassigned(memoryrefnew(memoryrefnew(e), 2, false), :not_atomic, false)
+    @test memoryref_isassigned(memoryrefnew(m, 3, false), :not_atomic, false)
+    if bc_opt == bc_off
+        @test memoryref_isassigned(memoryrefnew(memoryrefnew(e), 2, true), :not_atomic, true)
+    else
+        @test_throws BoundsError memoryrefnew(m, 3, true)
+        @test_throws BoundsError memoryrefnew(memoryrefnew(m), 3)
+        @test !memoryref_isassigned(memoryrefnew(e), :not_atomic, true)
+    end
+end
+
 # Test that @inbounds annotations don't propagate too far for Array; Issue #20469
 struct BadVector20469{T} <: AbstractVector{Int}
     data::T

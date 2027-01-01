@@ -1647,7 +1647,8 @@ static jl_value_t *eval_value(jl_value_t *e, interpreter_state *s)
     }
     else if (head == jl_boundscheck_sym) {
         // As codegen's bounds_check_enabled: inlining under @inbounds gives the
-        // expression a `false` argument.  The builtins still check memory bounds.
+        // expression a `false` argument.  The memoryref builtins take their own
+        // `boundscheck` argument (memoryref_checks_bounds in builtins.c).
         if (jl_options.check_bounds == JL_OPTIONS_CHECK_BOUNDS_ON)
             return jl_true;
         if (jl_options.check_bounds == JL_OPTIONS_CHECK_BOUNDS_OFF)

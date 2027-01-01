@@ -636,9 +636,19 @@ merge has to look at even if it never builds for iOS:
   nothing (`boundscheck_exec.jl`), and an `@inbounds` loop still checked
   each index.  Stock Julia interprets only lowered code, which has no such
   argument, but ran the `@boundscheck` blocks of top-level code under
-  `--check-bounds=no`.  The builtins still check memory bounds, so an index
-  that `@inbounds` lets through is a `BoundsError` rather than a read past
-  the memory.
+  `--check-bounds=no`.
+- The memoryref builtins (`builtins.c`) honor their `boundscheck` argument
+  as the code generator does for the intrinsics
+  (`memoryref_bounds_check_enabled`): a `false`, the caller's assertion that
+  it checked the index, and `--check-bounds=no` skip the check of the index
+  (`memoryrefnew`) or of empty memory (`memoryrefget`, `memoryrefset!`,
+  `memoryref_isassigned` and the atomic ones).  They checked whatever the
+  argument said, so called rather than emitted inline, by interpreted code
+  or by compiled code that cannot inline them, they disagreed with compiled
+  code: `@inbounds isassigned(Int[], 2)` was a `BoundsError` interpreted and
+  `true` compiled (`boundscheck_exec.jl`).  As in compiled code, an index
+  that `@inbounds` wrongly lets through now reads or writes past the memory
+  rather than raising a `BoundsError`.
 - `in(::Integer, ::LinearIndices)` (`base/indices.jl`) compares the integer
   with the first and last index.  It fell back to the generic `in`, which
   iterates the indices: compiled, LLVM folds that loop away, but interpreted
