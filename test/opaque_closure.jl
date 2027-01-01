@@ -410,6 +410,23 @@ let script = """
         """
     @test readchomp(`$(Base.julia_cmd()) --compile=min --startup-file=no -e $script`) == "4"
 end
+# ... and one that inlines a @boundscheck block under @inbounds, which elides it unless --check-bounds=yes
+let script = """
+        using Core: OpaqueClosure
+        @inline function boundscheck_count()
+            r = 0
+            @boundscheck r += 1
+            return r
+        end
+        g() = @inbounds boundscheck_count()
+        ir = first(only(Base.code_ircode(g, ())))
+        ir.argtypes[1] = Tuple{}
+        print(OpaqueClosure(ir)())
+        """
+    for (flag, count) in (("auto", "0"), ("yes", "1"), ("no", "0"))
+        @test readchomp(`$(Base.julia_cmd()) --compile=min --check-bounds=$flag --startup-file=no -e $script`) == count
+    end
+end
 
 # variadic arguments
 let src = code_typed((Int,Int)) do x, y...

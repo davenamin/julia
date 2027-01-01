@@ -565,6 +565,17 @@ merge has to look at even if it never builds for iOS:
   the end of the back edge's block feed: the back edge jumps to the PhiC
   nodes, and each was evaluated as a statement and gave itself as its value
   (`catch_loop_header` in `Compiler/test/ssair.jl` crashed on it).
+- The interpreter (`interpreter.c`) evaluates `Expr(:boundscheck)` as codegen
+  does: `true` under `--check-bounds=yes`, `false` under `--check-bounds=no`,
+  and otherwise `false` where inlining under `@inbounds` gave it a `false`
+  argument.  It gave `true` for every one, so interpreted code ran every
+  `@boundscheck` block: on iOS `@inbounds` and `--check-bounds=no` changed
+  nothing (`boundscheck_exec.jl`), and an `@inbounds` loop still checked
+  each index.  Stock Julia interprets only lowered code, which has no such
+  argument, but ran the `@boundscheck` blocks of top-level code under
+  `--check-bounds=no`.  The builtins still check memory bounds, so an index
+  that `@inbounds` lets through is a `BoundsError` rather than a read past
+  the memory.
 - A `ccall` thunk (`emit_plt_thunk`, `ccall.cpp`) built for AArch64 Darwin
   marks its call `tail`.  Elsewhere the call is `musttail`, which LLVM
   rejected there (JuliaLang/julia#44107), so the thunk kept a frame of its

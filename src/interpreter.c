@@ -385,7 +385,13 @@ static jl_value_t *eval_value(jl_value_t *e, interpreter_state *s)
         return jl_current_exception(jl_current_task);
     }
     else if (head == jl_boundscheck_sym) {
-        return jl_true;
+        // As codegen's bounds_check_enabled: inlining under @inbounds gives the
+        // expression a `false` argument.  The builtins still check memory bounds.
+        if (jl_options.check_bounds == JL_OPTIONS_CHECK_BOUNDS_ON)
+            return jl_true;
+        if (jl_options.check_bounds == JL_OPTIONS_CHECK_BOUNDS_OFF)
+            return jl_false;
+        return (nargs > 0 && args[0] == jl_false) ? jl_false : jl_true;
     }
     else if (head == jl_meta_sym || head == jl_coverageeffect_sym || head == jl_inbounds_sym || head == jl_loopinfo_sym ||
              head == jl_aliasscope_sym || head == jl_popaliasscope_sym || head == jl_inline_sym || head == jl_noinline_sym) {

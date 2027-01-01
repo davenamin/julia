@@ -183,11 +183,10 @@ arrayops	test/arrayops.jl:2808	interpreter	an @allocated/@allocations bound met 
 backtrace	test/backtrace.jl:387 (outside @test, from test/backtrace.jl:361)	codegen	llvmcall, which needs the code generator
 binaryplatforms	test/binaryplatforms.jl:302	not-shipped	libgfortran: iOS ships no build of it
 bitset	test/bitset.jl:73	interpreter	an @allocated bound of 400 bytes that compiled code meets (128); interpreting the block's inferred code allocates 400 (stock --compile=min, interpreting lowered code: 5536).  It met the bound while callees of more than 4 statements were called rather than inlined; at INTERPRETED_MAX_INLINE_NATIVE_STMTS = 32 the BitSet code inlined into the block boxes its intermediate values
-boundscheck	test/boundscheck.jl:5 (outside @test)	interpreter	boundscheck_exec.jl:35 expects bounds checks elided by compiling with --check-bounds=auto (stock --compile=min agrees); boundscheck.jl runs it in a child
-boundscheck	test/boundscheck.jl:9 (outside @test)	interpreter	boundscheck_exec.jl expects bounds checks elided by compiling with --check-bounds=auto or no; interpreted code checks every bound (stock --compile=min agrees); boundscheck.jl runs it in a child per --check-bounds value
-boundscheck	test/boundscheck.jl:13 (outside @test)	interpreter	boundscheck_exec.jl expects bounds checks elided by compiling with --check-bounds=auto or no; interpreted code checks every bound (stock --compile=min agrees); boundscheck.jl runs it in a child per --check-bounds value
-boundscheck	test/boundscheck_exec.jl:35	interpreter	boundscheck_exec.jl:35 expects bounds checks elided by compiling with --check-bounds=auto (stock --compile=min agrees); boundscheck.jl runs it in a child
-boundscheck	test/boundscheck_exec.jl:41	interpreter	boundscheck_exec.jl expects bounds checks elided by compiling with --check-bounds=auto or no; interpreted code checks every bound (stock --compile=min agrees); boundscheck.jl runs it in a child per --check-bounds value
+boundscheck	test/boundscheck.jl:5 (outside @test)	interpreter	the --check-bounds=auto child stops at boundscheck_exec.jl:227; boundscheck.jl runs boundscheck_exec.jl in a child per --check-bounds value, and the child stops at its first failure
+boundscheck	test/boundscheck.jl:9 (outside @test)	codegen	the --check-bounds=yes child stops at boundscheck_exec.jl:258, whose code_llvm needs the code generator; boundscheck.jl runs boundscheck_exec.jl in a child per --check-bounds value, and the child stops at its first failure
+boundscheck	test/boundscheck.jl:13 (outside @test)	interpreter	the --check-bounds=no child stops at boundscheck_exec.jl:227; boundscheck.jl runs boundscheck_exec.jl in a child per --check-bounds value, and the child stops at its first failure
+boundscheck	test/boundscheck_exec.jl:227	interpreter	isassigned(Int[], 2) under @inbounds: compiled, with the bounds check elided, memoryrefnew is not checked either and an isbits element reads as assigned without a load; the interpreter calls the memoryrefnew builtin, which checks the memory's bounds whatever its boundscheck argument says, so it throws BoundsError
 boundscheck	test/boundscheck_exec.jl:258	codegen	code_llvm/code_native, which need the code generator
 broadcast	test/broadcast.jl:1045	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 broadcast	test/broadcast.jl:1074	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
@@ -314,8 +313,8 @@ offsetarray	test/offsetarray.jl:662	interpreter	an @allocated/@allocations bound
 offsetarray	test/offsetarray.jl:664	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 offsetarray	test/offsetarray.jl:668	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 offsetarray	test/offsetarray.jl:670	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-opaque_closure	test/opaque_closure.jl:510 (outside @test)	codegen	code_llvm/code_native, which need the code generator
-opaque_closure	test/opaque_closure.jl:524 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+opaque_closure	test/opaque_closure.jl:527 (outside @test)	codegen	code_llvm/code_native, which need the code generator
+opaque_closure	test/opaque_closure.jl:541 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 p7zip_jll	stdlib/p7zip_jll/test/runtests.jl:6	not-shipped	the 7z executable: iOS ships no build of it
 path	test/path.jl:366	simulator	homedir() without HOME asks the passwd database, which has no entry for the runner's uid
 precompile	test/precompile.jl:677	pkgimages	no object cache (.dylib) is made without codegen
