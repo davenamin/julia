@@ -377,6 +377,22 @@ merge has to look at even if it never builds for iOS:
   top-level `let` holding the 440 lines of tests after it.  An interpreted
   frame boxes a value where it makes it, not where it returns it, so its
   allocations fall on other lines than compiled code's.
+- An interpreted frame lets go of a local once nothing after can read it, as
+  compiled code does (`interp_live_build`, `interpreter.c`).  Liveness
+  analysis of the frame's code (its statements, phi and PhiC nodes, and the
+  catch blocks their `try` regions reach) finds, for each statement, the
+  locals nothing after it reads, and, for each block, those its predecessors
+  held that nothing in it reads; the frame clears them there.  A `try`
+  region keeps what its catch block reads until its `leave`, and
+  `GC.@preserve` keeps what it names until its region ends.  The plan for a
+  method's or a code instance's code is made the first time it runs and
+  freed when the code is (a weak reference, kept by a root scanner, tells);
+  a thread finds it, without a lock, in its own cache of recent plans,
+  which holds until the next GC.
+  The interpreter kept every value a frame set until it returned, so the GC
+  could not free one, or run its finalizer, while the frame ran
+  (JuliaLang/julia#52533 and JuliaLang/julia#54275, which `core` and `gc`
+  check).
 - On SIGQUIT (`jl_fprint_critical_error`, `signal-handling.c`) the
   backtrace of the task the signal stopped names its interpreted frames, as
   those of the other tasks do.  It gave up the task's GC frame chain, where

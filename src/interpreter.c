@@ -8,6 +8,7 @@
 #include "julia.h"
 #include "julia_internal.h"
 #include "builtin_proto.h"
+#include "julia_gcext.h"
 #include "julia_assert.h"
 
 #ifdef __cplusplus
@@ -25,6 +26,7 @@ typedef struct {
     int preevaluation; // use special rules for pre-evaluating expressions (deprecated--only for ccall handling)
     int continue_at; // statement index to jump to after leaving exception handler (0 if none)
     struct _interp_log_t *log; // what this frame counts for --code-coverage and --track-allocation, or NULL
+    struct _interp_live_t *live; // where this frame lets go of the locals it no longer needs, or NULL
     int64_t malloc_sync; // for --track-allocation: the bytes allocated before the frame started
 } interpreter_state;
 
@@ -629,6 +631,855 @@ static int jl_source_nssavalues(jl_code_info_t *src) JL_NOTSAFEPOINT
     return jl_is_long(src->ssavaluetypes) ? jl_unbox_long(src->ssavaluetypes) : jl_array_nrows(src->ssavaluetypes);
 }
 
+// Letting go of what an interpreted frame no longer needs
+//
+// Compiled code keeps a value only while something after it may read it, so the GC
+// can free the value (and run its finalizers) once nothing can.  An interpreted frame
+// holds every slot and SSA value it has set in `s->locals`, which the GC scans, until
+// it returns.  So that the two agree, a frame clears a local where liveness analysis
+// of its code finds that nothing after can read it:
+//   * after a statement, the locals it read or set that nothing after it reads, and,
+//     at a `leave`, those only the catch block it leaves reads;
+//   * as eval_phi enters a block, the locals its predecessors held, and its phi nodes
+//     set, that nothing in the block reads.
+// A try region's statements keep whatever its catch block reads.  GC.@preserve keeps
+// what it names until its region ends.  Where the analysis cannot place a clear, the
+// local stays set, as before.  The plan for a code array is made the first time it
+// runs and kept while the array lives (see interp_live_for).
+
+typedef struct _interp_live_t {
+    jl_weakref_t *wr;     // to the code array the plan is for, which the GC clears when the array dies
+    size_t nstmts;
+    uint32_t nslots, nssa;
+    int usable;           // 0: no plan could be made for this code
+    uint32_t *stmt_off;   // [nstmts + 1]: clear idx[stmt_off[i]:stmt_off[i+1]] after statement i
+    uint32_t *entry_off;  // [nstmts + 1]: clear idx[entry_off[i]:entry_off[i+1]] as eval_phi(i) returns
+    uint32_t *idx;        // indices into s->locals
+} interp_live_t;
+
+// Statements eval_phi evaluates with the phi nodes around them (it stops at any other).
+static int interp_phi_block_allows(jl_value_t *e) JL_NOTSAFEPOINT
+{
+    return !(jl_is_expr(e) || jl_is_returnnode(e) || jl_is_gotoifnot(e) ||
+             jl_is_gotonode(e) || jl_is_phicnode(e) || jl_is_upsilonnode(e) ||
+             jl_is_enternode(e) || jl_is_ssavalue(e));
+}
+
+// The statement eval_phi(to) returns.
+static size_t interp_phi_block_end(jl_array_t *stmts, size_t ns, size_t to) JL_NOTSAFEPOINT
+{
+    size_t last_phi = 0;
+    for (size_t i = to; i < ns; i++) {
+        jl_value_t *e = jl_array_ptr_ref(stmts, i);
+        if (jl_is_phinode(e))
+            last_phi = i - to + 1;
+        else if (!interp_phi_block_allows(e))
+            break;
+    }
+    return to + last_phi;
+}
+
+typedef struct {
+    uint32_t *a;
+    size_t n, max;
+} lv_vec_t;
+
+static void lv_push(lv_vec_t *v, uint32_t x) JL_NOTSAFEPOINT
+{
+    if (v->n == v->max) {
+        v->max = v->max ? 2 * v->max : 16;
+        v->a = (uint32_t*)realloc_s(v->a, v->max * sizeof(uint32_t));
+    }
+    v->a[v->n++] = x;
+}
+
+static inline int lv_get(const uint64_t *b, size_t i) JL_NOTSAFEPOINT
+{
+    return (b[i >> 6] >> (i & 63)) & 1;
+}
+
+static inline void lv_set(uint64_t *b, size_t i) JL_NOTSAFEPOINT
+{
+    b[i >> 6] |= (uint64_t)1 << (i & 63);
+}
+
+static inline void lv_clr(uint64_t *b, size_t i) JL_NOTSAFEPOINT
+{
+    b[i >> 6] &= ~((uint64_t)1 << (i & 63));
+}
+
+typedef struct {
+    jl_array_t *stmts;
+    size_t ns;
+    uint32_t nslots, nssa;
+    uint64_t *pinned;     // slots GC.@preserve names, which are never cleared
+    int fail;
+} lv_ctx_t;
+
+// The locals evaluating `v` reads.  Reading more than it does only keeps a local longer.
+static void lv_reads(lv_ctx_t *c, lv_vec_t *out, jl_value_t *v, int depth) JL_NOTSAFEPOINT
+{
+    if (v == NULL || c->fail)
+        return;
+    if (jl_is_ssavalue(v)) {
+        ssize_t id = ((jl_ssavalue_t*)v)->id - 1;
+        if (id >= 0 && (size_t)id < c->nssa)
+            lv_push(out, c->nslots + id);
+    }
+    else if (jl_is_slotnumber(v) || jl_is_argument(v)) {
+        ssize_t n = jl_slot_number(v) - 1;
+        if (n >= 0 && (size_t)n < c->nslots)
+            lv_push(out, n);
+    }
+    else if (jl_is_pinode(v)) {
+        lv_reads(c, out, jl_fieldref_noalloc(v, 0), depth + 1);
+    }
+    else if (jl_is_expr(v)) {
+        jl_expr_t *ex = (jl_expr_t*)v;
+        size_t na = jl_expr_nargs(ex);
+        if (depth > 64) {
+            c->fail = 1;
+            return;
+        }
+        for (size_t k = 0; k < na; k++)
+            lv_reads(c, out, jl_exprarg(ex, k), depth + 1);
+        if (ex->head == jl_gc_preserve_begin_sym) {
+            for (size_t k = 0; k < na; k++) {
+                jl_value_t *a = jl_exprarg(ex, k);
+                if (jl_is_slotnumber(a) || jl_is_argument(a)) {
+                    ssize_t n = jl_slot_number(a) - 1;
+                    if (n >= 0 && (size_t)n < c->nslots)
+                        lv_set(c->pinned, n);
+                }
+            }
+        }
+        else if (ex->head == jl_gc_preserve_end_sym) {
+            // What the region's gc_preserve_begin names is read where it ends.
+            for (size_t k = 0; k < na; k++) {
+                jl_value_t *tok = jl_exprarg(ex, k);
+                jl_value_t *begin = NULL;
+                if (jl_is_ssavalue(tok)) {
+                    ssize_t id = ((jl_ssavalue_t*)tok)->id - 1;
+                    if (id >= 0 && (size_t)id < c->ns)
+                        begin = jl_array_ptr_ref(c->stmts, id);
+                }
+                if (begin == NULL || !jl_is_expr(begin) || ((jl_expr_t*)begin)->head != jl_gc_preserve_begin_sym) {
+                    c->fail = 1;
+                    return;
+                }
+                size_t nb = jl_expr_nargs(begin);
+                for (size_t j = 0; j < nb; j++)
+                    lv_reads(c, out, jl_exprarg(begin, j), depth + 1);
+            }
+        }
+    }
+}
+
+// What statement `i` reads and sets, as eval_body runs it.
+static void lv_stmt(lv_ctx_t *c, size_t i, const int32_t *phic_of, lv_vec_t *reads, lv_vec_t *sets) JL_NOTSAFEPOINT
+{
+    jl_value_t *stmt = jl_array_ptr_ref(c->stmts, i);
+    uint32_t self = c->nslots + i;
+    reads->n = 0;
+    sets->n = 0;
+    if (jl_is_gotonode(stmt) || jl_is_phicnode(stmt)) {
+    }
+    else if (jl_is_gotoifnot(stmt)) {
+        lv_reads(c, reads, jl_gotoifnot_cond(stmt), 0);
+    }
+    else if (jl_is_returnnode(stmt)) {
+        lv_reads(c, reads, jl_returnnode_value(stmt), 0);
+    }
+    else if (jl_is_upsilonnode(stmt)) {
+        // sets its PhiC's value; its own local holds which PhiC that is
+        lv_reads(c, reads, jl_fieldref_noalloc(stmt, 0), 0);
+        if (phic_of[i] >= 0)
+            lv_push(sets, c->nslots + phic_of[i]);
+    }
+    else if (jl_is_phinode(stmt)) {
+        lv_push(sets, self); // its reads are on its edges
+    }
+    else if (jl_is_enternode(stmt)) {
+        lv_reads(c, reads, jl_enternode_scope(stmt), 0);
+        lv_push(sets, self);
+    }
+    else if (jl_is_newvarnode(stmt)) {
+        // its SlotNumber is stored inline, as its first field
+        ssize_t n = jl_slot_number(stmt) - 1;
+        if (n >= 0 && (size_t)n < c->nslots)
+            lv_push(sets, n);
+    }
+    else if (jl_is_expr(stmt)) {
+        jl_expr_t *ex = (jl_expr_t*)stmt;
+        if (ex->head == jl_assign_sym && jl_expr_nargs(ex) == 2) {
+            jl_value_t *lhs = jl_exprarg(ex, 0);
+            lv_reads(c, reads, jl_exprarg(ex, 1), 0);
+            if (jl_is_slotnumber(lhs)) {
+                ssize_t n = jl_slot_number(lhs) - 1;
+                if (n >= 0 && (size_t)n < c->nslots)
+                    lv_push(sets, n);
+            }
+        }
+        else if (ex->head == jl_leave_sym || ex->head == jl_pop_exception_sym) {
+            lv_reads(c, reads, stmt, 0);
+        }
+        else {
+            lv_reads(c, reads, stmt, 0);
+            lv_push(sets, self);
+        }
+    }
+    else {
+        lv_reads(c, reads, stmt, 0);
+        lv_push(sets, self);
+    }
+}
+
+// The handlers a `leave` pops, as eval_body counts them.
+static int lv_leave_count(jl_array_t *stmts, jl_value_t *stmt) JL_NOTSAFEPOINT
+{
+    int n = 0;
+    for (size_t k = 0; k < jl_expr_nargs(stmt); k++) {
+        jl_value_t *arg = jl_exprarg(stmt, k);
+        if (arg == jl_nothing)
+            continue;
+        if (!jl_is_ssavalue(arg))
+            return -1;
+        ssize_t id = ((jl_ssavalue_t*)arg)->id - 1;
+        if (id < 0 || (size_t)id >= jl_array_nrows(stmts))
+            return -1;
+        if (jl_array_ptr_ref(stmts, id) == jl_nothing)
+            continue;
+        n++;
+    }
+    return n;
+}
+
+#define LV_MAX_WORDS (1 << 19) // bits of live sets for all blocks, in 64-bit words
+#define LV_MAX_ROUNDS 256
+
+static interp_live_t *interp_live_build(jl_code_info_t *src) JL_NOTSAFEPOINT
+{
+    jl_array_t *stmts = src->code;
+    size_t ns = jl_array_nrows(stmts);
+    size_t nslots = jl_source_nslots(src);
+    size_t nssa = jl_source_nssavalues(src);
+    size_t nargs = src->nargs;
+    if (ns == 0 || nssa < ns || nslots + nssa >= UINT32_MAX / 2 || ns >= UINT32_MAX / 2)
+        return NULL;
+    size_t nv = nslots + nssa;
+    size_t W = (nv + 63) / 64;
+    interp_live_t *live = NULL;
+    lv_ctx_t c = {stmts, ns, (uint32_t)nslots, (uint32_t)nssa, NULL, 0};
+    c.pinned = (uint64_t*)calloc_s(W * sizeof(uint64_t));
+
+    // Blocks.  A run of phi nodes starts one, as it starts one where eval_phi meets it.
+    uint8_t *is_start = (uint8_t*)calloc_s(ns + 1);
+    int32_t *phic_of = (int32_t*)malloc_s(ns * sizeof(int32_t));
+    int ok = 1;
+    is_start[0] = 1;
+    for (size_t i = 0; i < ns && ok; i++) {
+        jl_value_t *stmt = jl_array_ptr_ref(stmts, i);
+        phic_of[i] = -1;
+        ssize_t tgt = -1;
+        if (jl_is_gotonode(stmt))
+            tgt = jl_gotonode_label(stmt) - 1;
+        else if (jl_is_gotoifnot(stmt))
+            tgt = jl_gotoifnot_label(stmt) - 1;
+        else if (jl_is_enternode(stmt))
+            tgt = jl_enternode_catch_dest(stmt) ? (ssize_t)jl_enternode_catch_dest(stmt) - 1 : -2;
+        else if (jl_is_phinode(stmt)) {
+            if (i == 0)
+                ok = 0;
+            else if (!jl_is_phinode(jl_array_ptr_ref(stmts, i - 1)))
+                is_start[i] = 1;
+        }
+        if (tgt != -1 && tgt != -2) {
+            if (tgt < 0 || (size_t)tgt >= ns)
+                ok = 0;
+            else
+                is_start[tgt] = 1;
+        }
+        if (jl_is_gotonode(stmt) || jl_is_gotoifnot(stmt) || jl_is_returnnode(stmt) || jl_is_enternode(stmt))
+            is_start[i + 1] = 1;
+    }
+    // The PhiC each Upsilon sets (see upsilon_phic).
+    for (size_t i = 0; i < ns && ok; i++) {
+        jl_value_t *stmt = jl_array_ptr_ref(stmts, i);
+        if (!jl_is_phicnode(stmt))
+            continue;
+        jl_array_t *values = (jl_array_t*)jl_fieldref_noalloc(stmt, 0);
+        for (size_t k = 0; k < jl_array_nrows(values); k++) {
+            jl_value_t *val = jl_array_ptr_ref(values, k);
+            ssize_t id = val && jl_is_ssavalue(val) ? ((jl_ssavalue_t*)val)->id - 1 : -1;
+            if (id < 0 || (size_t)id >= ns || !jl_is_upsilonnode(jl_array_ptr_ref(stmts, id)) ||
+                (phic_of[id] != -1 && phic_of[id] != (int32_t)i))
+                ok = 0;
+            else
+                phic_of[id] = i;
+        }
+    }
+    size_t nb = 0;
+    for (size_t i = 0; i < ns; i++)
+        nb += is_start[i];
+    if (!ok || nb * W > LV_MAX_WORDS) {
+        free(is_start);
+        free(phic_of);
+        free(c.pinned);
+        return NULL;
+    }
+    uint32_t *bstart = (uint32_t*)malloc_s((nb + 1) * sizeof(uint32_t));
+    uint32_t *blk = (uint32_t*)malloc_s(ns * sizeof(uint32_t));
+    uint32_t *btop = (uint32_t*)malloc_s(nb * sizeof(uint32_t)); // its first statement after its phi nodes
+    for (size_t i = 0, b = 0; i < ns; i++) {
+        if (is_start[i])
+            bstart[b++] = i;
+        blk[i] = b - 1;
+    }
+    bstart[nb] = ns;
+    int32_t *succ = (int32_t*)malloc_s(2 * nb * sizeof(int32_t));
+    for (size_t b = 0; b < nb; b++) {
+        size_t i = bstart[b];
+        while (i < bstart[b + 1] && jl_is_phinode(jl_array_ptr_ref(stmts, i)))
+            i++;
+        btop[b] = i;
+        size_t l = bstart[b + 1] - 1;
+        jl_value_t *stmt = jl_array_ptr_ref(stmts, l);
+        int32_t next = l + 1 < ns ? (int32_t)blk[l + 1] : -1;
+        succ[2 * b] = succ[2 * b + 1] = -1;
+        if (jl_is_gotonode(stmt))
+            succ[2 * b] = blk[jl_gotonode_label(stmt) - 1];
+        else if (jl_is_gotoifnot(stmt)) {
+            succ[2 * b] = blk[jl_gotoifnot_label(stmt) - 1];
+            succ[2 * b + 1] = next;
+        }
+        else if (jl_is_returnnode(stmt)) {
+        }
+        else if (jl_is_enternode(stmt)) {
+            succ[2 * b] = next;
+            if (jl_enternode_catch_dest(stmt))
+                succ[2 * b + 1] = blk[jl_enternode_catch_dest(stmt) - 1];
+        }
+        else
+            succ[2 * b] = next;
+    }
+
+    // The handler each statement runs under (the `enter` it is in, or -1), as a
+    // forward walk of the blocks pushes them at `enter` and pops them at `leave`.
+    int32_t *hnd = (int32_t*)malloc_s(ns * sizeof(int32_t));
+    int32_t *parent = (int32_t*)malloc_s(ns * sizeof(int32_t));
+    int32_t *hin = (int32_t*)malloc_s(nb * sizeof(int32_t));
+    uint32_t *work = (uint32_t*)malloc_s(nb * sizeof(uint32_t));
+    size_t nwork = 0;
+    for (size_t i = 0; i < ns; i++)
+        hnd[i] = parent[i] = -1;
+    for (size_t b = 0; b < nb; b++)
+        hin[b] = -2;
+    hin[0] = -1;
+    work[nwork++] = 0;
+    while (nwork && ok) {
+        size_t b = work[--nwork];
+        int32_t cur = hin[b];
+        int32_t out[2] = {cur, cur};
+        for (size_t i = bstart[b]; i < bstart[b + 1]; i++) {
+            jl_value_t *stmt = jl_array_ptr_ref(stmts, i);
+            hnd[i] = cur;
+            if (jl_is_enternode(stmt)) {
+                if (parent[i] != -1 && parent[i] != cur)
+                    ok = 0;
+                parent[i] = cur;
+                out[0] = i;   // the `try`
+                out[1] = cur; // its catch block
+            }
+            else if (jl_is_expr(stmt) && ((jl_expr_t*)stmt)->head == jl_leave_sym) {
+                int n = lv_leave_count(stmts, stmt);
+                if (n < 0)
+                    ok = 0;
+                for (; n > 0 && ok; n--) {
+                    if (cur < 0)
+                        ok = 0;
+                    else
+                        cur = parent[cur];
+                }
+                out[0] = out[1] = cur;
+            }
+        }
+        for (int k = 0; k < 2 && ok; k++) {
+            int32_t s = succ[2 * b + k];
+            if (s < 0)
+                continue;
+            if (hin[s] == -2) {
+                hin[s] = out[k];
+                work[nwork++] = s;
+            }
+            else if (hin[s] != out[k]) {
+                ok = 0;
+            }
+        }
+    }
+    free(work);
+    // The catch block an exception in statement i goes to, or -1.
+    int32_t *exc = (int32_t*)malloc_s(ns * sizeof(int32_t));
+    for (size_t i = 0; i < ns; i++) {
+        int32_t h = hnd[i];
+        for (size_t up = 0; h >= 0 && jl_enternode_catch_dest(jl_array_ptr_ref(stmts, h)) == 0; up++) {
+            if (up == ns) {
+                ok = 0;
+                break;
+            }
+            h = parent[h];
+        }
+        exc[i] = h >= 0 ? (int32_t)blk[jl_enternode_catch_dest(jl_array_ptr_ref(stmts, h)) - 1] : -1;
+    }
+
+    // What each statement reads and sets, and what phi nodes read on each edge.
+    lv_vec_t reads = {0}, sets = {0};
+    uint32_t *rd_off = (uint32_t*)malloc_s((ns + 1) * sizeof(uint32_t));
+    uint32_t *st_off = (uint32_t*)malloc_s((ns + 1) * sizeof(uint32_t));
+    lv_vec_t rd = {0}, st = {0}, edge_b = {0}, edge_v = {0};
+    for (size_t i = 0; i < ns && ok; i++) {
+        rd_off[i] = rd.n;
+        st_off[i] = st.n;
+        lv_stmt(&c, i, phic_of, &reads, &sets);
+        for (size_t k = 0; k < reads.n; k++)
+            lv_push(&rd, reads.a[k]);
+        for (size_t k = 0; k < sets.n; k++)
+            lv_push(&st, sets.a[k]);
+        jl_value_t *stmt = jl_array_ptr_ref(stmts, i);
+        if (jl_is_phinode(stmt)) {
+            jl_array_t *edges = (jl_array_t*)jl_fieldref_noalloc(stmt, 0);
+            jl_array_t *values = (jl_array_t*)jl_fieldref_noalloc(stmt, 1);
+            if (jl_array_nrows(values) < jl_array_nrows(edges))
+                ok = 0;
+            for (size_t k = 0; k < jl_array_nrows(edges) && ok; k++) {
+                ssize_t from = jl_array_data(edges, int32_t)[k] - 1;
+                if (from < 0 || (size_t)from >= ns) {
+                    ok = 0;
+                    break;
+                }
+                reads.n = 0;
+                lv_reads(&c, &reads, jl_array_ptr_ref(values, k), 0);
+                for (size_t j = 0; j < reads.n; j++) {
+                    lv_push(&edge_b, blk[from]);
+                    lv_push(&edge_v, reads.a[j]);
+                }
+            }
+        }
+    }
+    rd_off[ns] = rd.n;
+    st_off[ns] = st.n;
+    ok = ok && !c.fail;
+    // edge reads by predecessor block
+    uint32_t *eu_off = (uint32_t*)calloc_s((nb + 1) * sizeof(uint32_t));
+    uint32_t *eu = (uint32_t*)malloc_s((edge_v.n + 1) * sizeof(uint32_t));
+    for (size_t k = 0; k < edge_b.n; k++)
+        eu_off[edge_b.a[k] + 1]++;
+    for (size_t b = 0; b < nb; b++)
+        eu_off[b + 1] += eu_off[b];
+    {
+        uint32_t *fill = (uint32_t*)malloc_s((nb + 1) * sizeof(uint32_t));
+        memcpy(fill, eu_off, (nb + 1) * sizeof(uint32_t));
+        for (size_t k = 0; k < edge_b.n; k++)
+            eu[fill[edge_b.a[k]]++] = edge_v.a[k];
+        free(fill);
+    }
+
+    // Live sets: live_in[b] is what is live where block b is entered, before its phi
+    // nodes.  Backward data flow to a fixed point.
+    uint64_t *live_in = (uint64_t*)calloc_s((nb * W + 1) * sizeof(uint64_t));
+    uint64_t *cur = (uint64_t*)malloc_s((W + 1) * sizeof(uint64_t));
+    uint64_t *tmp = (uint64_t*)malloc_s((W + 1) * sizeof(uint64_t));
+#define LV_IN(b) (live_in + (size_t)(b) * W)
+    int changed = ok;
+    int rounds = 0;
+    while (changed) {
+        changed = 0;
+        if (++rounds > LV_MAX_ROUNDS) {
+            ok = 0;
+            break;
+        }
+        for (ssize_t b = nb - 1; b >= 0; b--) {
+            if (hin[b] == -2) // not reached
+                continue;
+            memset(cur, 0, W * sizeof(uint64_t));
+            for (int k = 0; k < 2; k++) {
+                int32_t s = succ[2 * b + k];
+                if (s >= 0)
+                    for (size_t w = 0; w < W; w++)
+                        cur[w] |= LV_IN(s)[w];
+            }
+            for (size_t k = eu_off[b]; k < eu_off[b + 1]; k++)
+                lv_set(cur, eu[k]);
+            int32_t pinned_c = -1;
+            for (ssize_t i = bstart[b + 1] - 1; i >= (ssize_t)btop[b]; i--) {
+                int32_t x = exc[i];
+                if (x >= 0 && x != pinned_c)
+                    for (size_t w = 0; w < W; w++)
+                        cur[w] |= LV_IN(x)[w];
+                pinned_c = x;
+                for (size_t k = st_off[i]; k < st_off[i + 1]; k++)
+                    if (x < 0 || !lv_get(LV_IN(x), st.a[k]))
+                        lv_clr(cur, st.a[k]);
+                for (size_t k = rd_off[i]; k < rd_off[i + 1]; k++)
+                    lv_set(cur, rd.a[k]);
+            }
+            for (size_t i = bstart[b]; i < btop[b]; i++) // phi nodes
+                lv_clr(cur, nslots + i);
+            if (memcmp(cur, LV_IN(b), W * sizeof(uint64_t))) {
+                memcpy(LV_IN(b), cur, W * sizeof(uint64_t));
+                changed = 1;
+            }
+        }
+    }
+
+    if (ok) {
+        // What to clear: (statement, local) pairs after statements and on entries.
+        lv_vec_t ks = {0}, kv = {0}, es = {0}, ev = {0};
+        uint32_t *stamp = (uint32_t*)malloc_s((nv + 1) * sizeof(uint32_t));
+        for (size_t v = 0; v < nv; v++)
+            stamp[v] = UINT32_MAX;
+#define LV_CLEARABLE(v) ((v) >= nslots ? 1 : ((v) >= nargs && !lv_get(c.pinned, (v))))
+        // exceptions' catch blocks: which statements reach each
+        uint32_t *xc_off = (uint32_t*)calloc_s((nb + 1) * sizeof(uint32_t));
+        uint32_t *xc = (uint32_t*)malloc_s((ns + 1) * sizeof(uint32_t));
+        for (size_t i = 0; i < ns; i++)
+            if (exc[i] >= 0 && hin[blk[i]] != -2)
+                xc_off[exc[i] + 1]++;
+        for (size_t b = 0; b < nb; b++)
+            xc_off[b + 1] += xc_off[b];
+        {
+            uint32_t *fill = (uint32_t*)malloc_s((nb + 1) * sizeof(uint32_t));
+            memcpy(fill, xc_off, (nb + 1) * sizeof(uint32_t));
+            for (size_t i = 0; i < ns; i++)
+                if (exc[i] >= 0 && hin[blk[i]] != -2)
+                    xc[fill[exc[i]]++] = i;
+            free(fill);
+        }
+        uint8_t *is_catch = (uint8_t*)calloc_s(nb + 1);
+        for (size_t i = 0; i < ns; i++) {
+            jl_value_t *stmt = jl_array_ptr_ref(stmts, i);
+            if (jl_is_enternode(stmt) && jl_enternode_catch_dest(stmt))
+                is_catch[blk[jl_enternode_catch_dest(stmt) - 1]] = 1;
+        }
+        for (size_t b = 0; b < nb; b++) {
+            if (hin[b] == -2)
+                continue;
+            memset(cur, 0, W * sizeof(uint64_t));
+            for (int k = 0; k < 2; k++) {
+                int32_t s = succ[2 * b + k];
+                if (s >= 0)
+                    for (size_t w = 0; w < W; w++)
+                        cur[w] |= LV_IN(s)[w];
+            }
+            for (size_t k = eu_off[b]; k < eu_off[b + 1]; k++)
+                lv_set(cur, eu[k]);
+            int32_t pinned_c = -1;
+            for (ssize_t i = bstart[b + 1] - 1; i >= (ssize_t)btop[b]; i--) {
+                int32_t x = exc[i];
+                jl_value_t *stmt = jl_array_ptr_ref(stmts, i);
+                int leaves = jl_is_expr(stmt) && ((jl_expr_t*)stmt)->head == jl_leave_sym &&
+                             lv_leave_count(stmts, stmt) > 0;
+                if (leaves)
+                    memcpy(tmp, cur, W * sizeof(uint64_t)); // what is live after it
+                else {
+                    // what it reads or sets that nothing after reads
+                    for (size_t k = rd_off[i]; k < rd_off[i + 1]; k++) {
+                        uint32_t v = rd.a[k];
+                        if (!lv_get(cur, v) && LV_CLEARABLE(v) && stamp[v] != i) {
+                            stamp[v] = i;
+                            lv_push(&ks, i);
+                            lv_push(&kv, v);
+                        }
+                    }
+                    for (size_t k = st_off[i]; k < st_off[i + 1]; k++) {
+                        uint32_t v = st.a[k];
+                        if (!lv_get(cur, v) && LV_CLEARABLE(v) && stamp[v] != i) {
+                            stamp[v] = i;
+                            lv_push(&ks, i);
+                            lv_push(&kv, v);
+                        }
+                    }
+                }
+                if (x >= 0 && x != pinned_c)
+                    for (size_t w = 0; w < W; w++)
+                        cur[w] |= LV_IN(x)[w];
+                pinned_c = x;
+                for (size_t k = st_off[i]; k < st_off[i + 1]; k++)
+                    if (x < 0 || !lv_get(LV_IN(x), st.a[k]))
+                        lv_clr(cur, st.a[k]);
+                for (size_t k = rd_off[i]; k < rd_off[i + 1]; k++)
+                    lv_set(cur, rd.a[k]);
+                if (leaves) {
+                    // a `leave` also lets go of what only its catch block reads
+                    for (size_t w = 0; w < W; w++) {
+                        uint64_t d = cur[w] & ~tmp[w];
+                        while (d) {
+                            size_t v = w * 64 + __builtin_ctzll(d);
+                            d &= d - 1;
+                            if (LV_CLEARABLE(v)) {
+                                lv_push(&ks, i);
+                                lv_push(&kv, v);
+                            }
+                        }
+                    }
+                }
+            }
+            // cur: what is live at btop[b].  On entry (as eval_phi returns at btop[b]),
+            // clear what the predecessors held, and the phi nodes set, that is not.
+            if (interp_phi_block_end(stmts, ns, bstart[b]) != btop[b])
+                continue; // eval_phi(bstart[b]) goes on into another block
+            if (is_catch[b] && btop[b] != bstart[b])
+                continue; // the exception path clears before eval_phi
+            memset(tmp, 0, W * sizeof(uint64_t));
+            for (size_t p = 0; p < nb; p++) {
+                if (hin[p] == -2 || (succ[2 * p] != (int32_t)b && succ[2 * p + 1] != (int32_t)b))
+                    continue;
+                for (int k = 0; k < 2; k++) {
+                    int32_t s = succ[2 * p + k];
+                    if (s >= 0)
+                        for (size_t w = 0; w < W; w++)
+                            tmp[w] |= LV_IN(s)[w];
+                }
+                for (size_t k = eu_off[p]; k < eu_off[p + 1]; k++)
+                    lv_set(tmp, eu[k]);
+            }
+            for (size_t i = bstart[b]; i < btop[b]; i++)
+                lv_set(tmp, nslots + i);
+            // what a statement an exception leaves may hold
+            size_t lastb = SIZE_MAX;
+            for (size_t k = xc_off[b]; k < xc_off[b + 1]; k++) {
+                size_t i = xc[k];
+                if (blk[i] != lastb) {
+                    lastb = blk[i];
+                    for (size_t w = 0; w < W; w++)
+                        tmp[w] |= LV_IN(lastb)[w];
+                    for (size_t j = bstart[lastb]; j < btop[lastb]; j++)
+                        lv_set(tmp, nslots + j);
+                }
+                for (size_t j = st_off[i]; j < st_off[i + 1]; j++)
+                    lv_set(tmp, st.a[j]);
+            }
+            for (size_t w = 0; w < W; w++) {
+                uint64_t d = tmp[w] & ~cur[w];
+                while (d) {
+                    size_t v = w * 64 + __builtin_ctzll(d);
+                    d &= d - 1;
+                    if (v < nv && LV_CLEARABLE(v)) {
+                        lv_push(&es, bstart[b]);
+                        lv_push(&ev, v);
+                    }
+                }
+            }
+        }
+#undef LV_CLEARABLE
+        free(stamp);
+        free(xc_off);
+        free(xc);
+        free(is_catch);
+        // the plan
+        size_t nidx = kv.n + ev.n;
+        live = (interp_live_t*)calloc_s(sizeof(interp_live_t) + (2 * (ns + 1) + nidx) * sizeof(uint32_t));
+        live->stmt_off = (uint32_t*)(live + 1);
+        live->entry_off = live->stmt_off + ns + 1;
+        live->idx = live->entry_off + ns + 1;
+        for (size_t k = 0; k < ks.n; k++)
+            live->stmt_off[ks.a[k] + 1]++;
+        for (size_t k = 0; k < es.n; k++)
+            live->entry_off[es.a[k] + 1]++;
+        for (size_t i = 0; i < ns; i++) {
+            live->stmt_off[i + 1] += live->stmt_off[i];
+            live->entry_off[i + 1] += live->entry_off[i];
+        }
+        for (size_t i = 0; i <= ns; i++)
+            live->entry_off[i] += kv.n;
+        uint32_t *fill = (uint32_t*)malloc_s(2 * (ns + 1) * sizeof(uint32_t));
+        memcpy(fill, live->stmt_off, (ns + 1) * sizeof(uint32_t));
+        memcpy(fill + ns + 1, live->entry_off, (ns + 1) * sizeof(uint32_t));
+        for (size_t k = 0; k < ks.n; k++)
+            live->idx[fill[ks.a[k]]++] = kv.a[k];
+        for (size_t k = 0; k < es.n; k++)
+            live->idx[fill[ns + 1 + es.a[k]]++] = ev.a[k];
+        free(fill);
+        live->nstmts = ns;
+        live->nslots = nslots;
+        live->nssa = nssa;
+        live->usable = 1;
+        free(ks.a);
+        free(kv.a);
+        free(es.a);
+        free(ev.a);
+    }
+#undef LV_IN
+    free(live_in);
+    free(cur);
+    free(tmp);
+    free(eu_off);
+    free(eu);
+    free(rd_off);
+    free(st_off);
+    free(rd.a);
+    free(st.a);
+    free(edge_b.a);
+    free(edge_v.a);
+    free(reads.a);
+    free(sets.a);
+    free(exc);
+    free(hnd);
+    free(parent);
+    free(hin);
+    free(succ);
+    free(bstart);
+    free(blk);
+    free(btop);
+    free(is_start);
+    free(phic_of);
+    free(c.pinned);
+    return live;
+}
+
+// Plans by code array.  The root scanner keeps each plan's weak reference alive; the
+// GC clears a reference when its array dies, and a plan whose array is dead (so that
+// no frame runs it) is freed.
+static htable_t interp_lives;
+static jl_mutex_t interp_lives_lock;
+static _Atomic(int) interp_lives_scanned; // the root scanner is registered
+static jl_mutex_t interp_lives_scanned_lock;
+
+// Each thread's recent plans, looked up without a lock.  An entry holds until the
+// next GC: only a GC frees a code array (so that another can be made where it was)
+// or the plan of a dead one.
+#define INTERP_LIVE_RECENT 64
+typedef struct {
+    uintptr_t code;
+    interp_live_t *live;
+    size_t gcs;
+} interp_live_recent_t;
+static __thread interp_live_recent_t interp_live_recent[INTERP_LIVE_RECENT];
+static _Atomic(size_t) interp_live_gcs = 1; // GCs since the root scanner was registered, plus one
+static size_t interp_lives_count;
+static size_t interp_lives_purge_at = 64;
+
+static void interp_live_mark(int full) JL_NOTSAFEPOINT
+{
+    // The world is stopped, and no thread is inside interp_lives_lock, which no
+    // safepoint is in.
+    jl_ptls_t ptls = jl_current_task->ptls;
+    jl_atomic_fetch_add_relaxed(&interp_live_gcs, 1);
+    void **table = interp_lives.table;
+    for (size_t i = 0; table && i < interp_lives.size; i += 2) {
+        interp_live_t *live = (interp_live_t*)table[i + 1];
+        if (live != HT_NOTFOUND)
+            jl_gc_mark_queue_obj(ptls, (jl_value_t*)live->wr);
+    }
+}
+
+// Under interp_lives_lock: free the plans whose arrays are dead.
+static void interp_live_purge(void) JL_NOTSAFEPOINT
+{
+    void **table = interp_lives.table;
+    for (size_t i = 0; i < interp_lives.size; i += 2) {
+        interp_live_t *live = (interp_live_t*)table[i + 1];
+        if (live != HT_NOTFOUND && live->wr->value != (jl_value_t*)table[i]) {
+            table[i + 1] = HT_NOTFOUND;
+            free(live);
+            interp_lives_count--;
+        }
+    }
+    interp_lives_purge_at = 2 * interp_lives_count + 64;
+}
+
+// The plan for `src`, whose code outlives the frame (it is a method's or a code
+// instance's), or NULL.  The frame must root `src`.
+static interp_live_t *interp_live_for(jl_code_info_t *src)
+{
+#ifdef WITH_THIRD_PARTY_HEAP
+    return NULL;
+#endif
+    jl_array_t *code = src->code;
+    size_t nslots = jl_source_nslots(src), nssa = jl_source_nssavalues(src);
+    size_t gcs = jl_atomic_load_relaxed(&interp_live_gcs);
+    interp_live_recent_t *recent = &interp_live_recent[((uintptr_t)code >> 4) % INTERP_LIVE_RECENT];
+    interp_live_t *live;
+    if (recent->code == (uintptr_t)code && recent->gcs == gcs) {
+        live = recent->live;
+        goto found;
+    }
+    if (!jl_atomic_load_acquire(&interp_lives_scanned)) {
+        // before any plan is in the table
+        JL_LOCK(&interp_lives_scanned_lock);
+        if (!jl_atomic_load_relaxed(&interp_lives_scanned)) {
+            jl_gc_set_cb_root_scanner(interp_live_mark, 1);
+            jl_atomic_store_release(&interp_lives_scanned, 1);
+        }
+        JL_UNLOCK(&interp_lives_scanned_lock);
+    }
+    JL_LOCK_NOGC(&interp_lives_lock);
+    if (interp_lives.table == NULL)
+        htable_new(&interp_lives, 0);
+    live = (interp_live_t*)ptrhash_get(&interp_lives, code);
+    if (live != HT_NOTFOUND && live->wr->value != (jl_value_t*)code) {
+        // a dead array's plan, where `code` was made after it died
+        ptrhash_remove(&interp_lives, code);
+        free(live);
+        interp_lives_count--;
+        live = (interp_live_t*)HT_NOTFOUND;
+    }
+    JL_UNLOCK_NOGC(&interp_lives_lock);
+    if (live == HT_NOTFOUND) {
+        interp_live_t *built = interp_live_build(src);
+        if (built == NULL)
+            built = (interp_live_t*)calloc_s(sizeof(interp_live_t));
+        jl_weakref_t *wr = jl_gc_new_weakref((jl_value_t*)code);
+        built->wr = wr;
+        JL_LOCK_NOGC(&interp_lives_lock);
+        live = (interp_live_t*)ptrhash_get(&interp_lives, code);
+        if (live == HT_NOTFOUND) {
+            ptrhash_put(&interp_lives, code, built);
+            live = built;
+            built = NULL;
+            if (++interp_lives_count >= interp_lives_purge_at)
+                interp_live_purge();
+        }
+        JL_UNLOCK_NOGC(&interp_lives_lock);
+        free(built);
+    }
+    // a GC since `gcs` was read leaves the entry stale, as it should.  The task
+    // can be on another thread by now (finalizers run by a GC can switch tasks).
+    recent = &interp_live_recent[((uintptr_t)code >> 4) % INTERP_LIVE_RECENT];
+    recent->code = (uintptr_t)code;
+    recent->live = live;
+    recent->gcs = gcs;
+found:
+    if (!live->usable || live->nstmts != jl_array_nrows(code) || live->nslots != nslots || live->nssa != nssa)
+        return NULL;
+    return live;
+}
+
+static void interp_live_clear(interpreter_state *s, const uint32_t *from, const uint32_t *to) JL_NOTSAFEPOINT
+{
+    for (const uint32_t *k = from; k < to; k++)
+        s->locals[*k] = NULL;
+}
+
+// Statement `ip` is done.
+static inline void interp_live_after(interpreter_state *s, size_t ip) JL_NOTSAFEPOINT
+{
+    interp_live_t *live = s->live;
+    uint32_t a = live->stmt_off[ip], b = live->stmt_off[ip + 1];
+    if (a != b)
+        interp_live_clear(s, live->idx + a, live->idx + b);
+}
+
+// eval_phi(to) is returning.
+static inline void interp_live_enter(interpreter_state *s, size_t to) JL_NOTSAFEPOINT
+{
+    interp_live_t *live = s->live;
+    if (to >= live->nstmts) // past the end: eval_body throws
+        return;
+    uint32_t a = live->entry_off[to], b = live->entry_off[to + 1];
+    if (a != b)
+        interp_live_clear(s, live->idx + a, live->idx + b);
+}
+
 static void eval_stmt_value(jl_value_t *stmt, interpreter_state *s)
 {
     jl_value_t *res = eval_value(stmt, s);
@@ -952,6 +1803,7 @@ static jl_value_t *eval_value(jl_value_t *e, interpreter_state *s)
 static size_t eval_phi(jl_array_t *stmts, interpreter_state *s, size_t ns, size_t to)
 {
     size_t from = s->ip;
+    size_t entered = to;
     size_t ip = to;
     unsigned nphiblockstmts = 0;
     unsigned last_phi = 0;
@@ -960,9 +1812,7 @@ static size_t eval_phi(jl_array_t *stmts, interpreter_state *s, size_t ns, size_
         if (!jl_is_phinode(e)) {
             // An EnterNode is no constant: evaluated here, its handler would never be
             // pushed (and its :leave would unwind to an outer one).
-            if (jl_is_expr(e) || jl_is_returnnode(e) || jl_is_gotoifnot(e) ||
-                jl_is_gotonode(e) || jl_is_phicnode(e) || jl_is_upsilonnode(e) ||
-                jl_is_enternode(e) || jl_is_ssavalue(e)) {
+            if (!interp_phi_block_allows(e)) {
                 break;
             }
             // Everything else is allowed in the phi-block for implementation
@@ -1055,6 +1905,8 @@ static size_t eval_phi(jl_array_t *stmts, interpreter_state *s, size_t ns, size_
         }
         JL_GC_POP();
     }
+    if (s->live)
+        interp_live_enter(s, entered);
     return ip;
 }
 
@@ -1196,6 +2048,8 @@ static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip,
             if (s->continue_at) { // means we reached a :leave expression
                 jl_eh_restore_state_noexcept(ct, &__eh);
                 // s->ip is still the :leave, whose successor can start with phi nodes
+                if (s->live)
+                    interp_live_after(s, s->ip);
                 ip = eval_phi(stmts, s, ns, s->continue_at);
                 s->continue_at = 0;
                 continue;
@@ -1207,6 +2061,9 @@ static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip,
                 // block can end there and fall through to one that starts with phi nodes
                 // (a loop's, say), which take their values from the edge out of it.
                 s->ip = catch_ip - 1;
+                // what the catch block does not read, ahead of any phi nodes after it
+                if (s->live && catch_ip != jl_enternode_catch_dest(stmt) - 1)
+                    interp_live_enter(s, jl_enternode_catch_dest(stmt) - 1);
                 ip = eval_phi(stmts, s, ns, catch_ip);
                 continue;
             }
@@ -1332,6 +2189,8 @@ static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip,
         }
         if (s->log && !jl_is_gotonode(stmt) && !jl_is_upsilonnode(stmt))
             interp_log_stmt_done(s->log, ip);
+        if (s->live)
+            interp_live_after(s, ip);
         ip = eval_phi(stmts, s, ns, next_ip);
     }
     abort();
@@ -1498,8 +2357,12 @@ jl_value_t *NOINLINE jl_fptr_interpret_call(jl_value_t *f, jl_value_t **args, ui
     s->mi = mi;
     s->ci = ci;
     s->log = interp_log_for(src, mi->def.value, (jl_value_t*)mi);
+    s->live = NULL;
     s->malloc_sync = 0;
     JL_GC_ENABLEFRAME(s);
+    // src is the method's or a code instance's: it outlives the frame
+    if (!jl_is_module(mi->def.value))
+        s->live = interp_live_for(src);
     if (s->log)
         interp_log_enter(s);
     // A top-level thunk that jl_toplevel_eval_flex sent to be compiled (it has
@@ -1529,7 +2392,9 @@ jl_value_t *jl_interpret_opaque_closure(jl_opaque_closure_t *oc, jl_value_t **ar
     // StackTraces reads the frame's line info from that code.
     jl_method_instance_t *frame_mi = NULL;
     jl_code_instance_t *frame_ci = NULL;
+    int code_kept = 0; // code is the closure's own, not decompressed for this call
     if (source->source) {
+        code_kept = jl_is_code_info(source->source);
         code = jl_uncompress_ir(source, NULL, (jl_value_t*)source->source);
     }
     else {
@@ -1548,6 +2413,7 @@ jl_value_t *jl_interpret_opaque_closure(jl_opaque_closure_t *oc, jl_value_t **ar
         if (jl_is_code_info(src)) {
             frame_mi = mi;
             frame_ci = ci;
+            code_kept = 1;
         }
         code = jl_uncompress_ir(source, ci, src);
     }
@@ -1572,6 +2438,7 @@ jl_value_t *jl_interpret_opaque_closure(jl_opaque_closure_t *oc, jl_value_t **ar
     s->mi = frame_mi;
     s->ci = frame_ci;
     s->log = interp_log_for(code, (jl_value_t*)source, frame_mi ? (jl_value_t*)frame_mi : (jl_value_t*)source);
+    s->live = NULL;
     s->malloc_sync = 0;
     size_t defargs = source->nargs;
     int isva = source->isva;
@@ -1583,6 +2450,8 @@ jl_value_t *jl_interpret_opaque_closure(jl_opaque_closure_t *oc, jl_value_t **ar
         s->locals[defargs - 1] = jl_f_tuple(NULL, &args[defargs - 2], nargs + 2 - defargs);
     }
     JL_GC_ENABLEFRAME(s);
+    if (code_kept)
+        s->live = interp_live_for(code);
     if (s->log)
         interp_log_enter(s);
     jl_value_t *r = eval_body(code->code, s, 0, 0);
@@ -1608,6 +2477,7 @@ jl_value_t *NOINLINE jl_interpret_toplevel_thunk(jl_module_t *m, jl_code_info_t 
     s->mi = NULL;
     s->ci = NULL;
     s->log = NULL; // as stock Julia, which interprets top-level code, does not count it
+    s->live = NULL;
     s->malloc_sync = 0;
     JL_GC_ENABLEFRAME(s);
     jl_value_t *r = eval_body(stmts, s, 0, 1);
@@ -1632,6 +2502,7 @@ jl_value_t *NOINLINE jl_interpret_toplevel_expr_in(jl_module_t *m, jl_value_t *e
     s->mi = NULL;
     s->ci = NULL;
     s->log = NULL;
+    s->live = NULL;
     s->malloc_sync = 0;
     JL_GC_ENABLEFRAME(s);
     jl_value_t *v = eval_value(e, s);

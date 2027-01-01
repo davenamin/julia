@@ -220,16 +220,12 @@ core	test/core.jl:5015 (outside @test)	codegen	code_llvm/code_native, which need
 core	test/core.jl:5029 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 core	test/core.jl:5295	codegen	code_llvm/code_native, which need the code generator
 core	test/core.jl:8707	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-core	test/core.jl:8848	interpreter	issue 52533: compiled, a value the function has let go is not rooted at its GC.gc(), so the finalizer runs; an interpreted frame keeps every value it has set rooted until it returns (stock --compile=min agrees)
-core	test/core.jl:8849	interpreter	issue 52533: compiled, a value the function has let go is not rooted at its GC.gc(), so the finalizer runs; an interpreted frame keeps every value it has set rooted until it returns (stock --compile=min agrees)
-core	test/core.jl:8869	interpreter	issue 52533: compiled, a value the function has let go is not rooted at its GC.gc(), so the finalizer runs; an interpreted frame keeps every value it has set rooted until it returns (stock --compile=min agrees)
 errorshow	test/errorshow.jl:805 (outside @test)	interpreter	long StackOverflowError traces: interpreted frames recurse differently (stock --compile=min fails these and more)
 errorshow	test/errorshow.jl:904 (outside @test)	interpreter	long StackOverflowError traces: interpreted frames recurse differently (stock --compile=min fails these and more)
 fastmath	test/fastmath.jl:6 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 fastmath	test/fastmath.jl:307 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 file	test/file.jl:2221	simulator	getusername: the simulator's passwd database has no entry for the runner's uid
 file	test/file.jl:2242	simulator	getusername: the simulator's passwd database has no entry for the runner's uid
-gc	test/gc.jl:49	interpreter	issue 54275: the interpreter keeps an unused call result rooted in its frame (stock --compile=min grows the same)
 intrinsics	test/intrinsics.jl:608 (outside @test, from test/intrinsics.jl:609)	codegen	llvmcall, which needs the code generator
 libLLVM_jll	stdlib/libLLVM_jll/test/runtests.jl:3 (outside @test)	not-shipped	libLLVM: no codegen, so iOS ships no build of it
 libLLVM_jll	stdlib/libLLVM_jll/test/runtests.jl:7	not-shipped	libLLVM: no codegen, so iOS ships no build of it

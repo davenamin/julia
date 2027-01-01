@@ -55,3 +55,45 @@ let code = """
     @test read(`$(Base.julia_cmd()) --startup-file=no --compile=min -e $code`, String) ==
         "(1, 2, (1,), true) FieldError ArgumentError ArgumentError"
 end
+
+# An interpreted frame lets go of a value once nothing after reads it, as compiled code
+# does (#52533, #54275), and keeps what GC.@preserve names until its region ends
+let code = """
+           mutable struct Obj end
+           function made(freed)
+               x = Obj()
+               finalizer(_ -> (freed[] = true), x)
+               return x
+           end
+           function after_try(freed, throws)
+               b = nothing
+               try
+                   b = made(freed)
+                   throws && error()
+                   Base.inferencebarrier(identity)(nothing)
+               catch
+                   Base.donotdelete(b)
+               end
+               b = nothing
+               GC.gc(true); GC.gc(true)
+               return freed[]
+           end
+           function unused_result(freed)
+               made(freed)
+               GC.gc(true); GC.gc(true)
+               return freed[]
+           end
+           function preserved(freed)
+               x = made(freed)
+               r = GC.@preserve x begin
+                   GC.gc(true); GC.gc(true)
+                   freed[]
+               end
+               return r
+           end
+           print((after_try(Ref(false), false), after_try(Ref(false), true),
+                  unused_result(Ref(false)), preserved(Ref(false))))
+           """
+    @test read(`$(Base.julia_cmd()) --startup-file=no --compile=min -e $code`, String) ==
+        "(true, true, true, false)"
+end
