@@ -560,6 +560,11 @@ merge has to look at even if it never builds for iOS:
   to a loop's phi nodes, as when the `catch` starts with a loop: the rest of
   them were left undefined, and the loop's first step read NULL (a segfault
   in `===`, for one, in 1.13.6's `undef_phic_loop` test of `core.jl`).
+  And since 1.13.6 (JuliaLang/julia#65323) a catch block that is also a
+  loop's header gives the loop's values only PhiC nodes, which Upsilons at
+  the end of the back edge's block feed: the back edge jumps to the PhiC
+  nodes, and each was evaluated as a statement and gave itself as its value
+  (`catch_loop_header` in `Compiler/test/ssair.jl` crashed on it).
 - A `ccall` thunk (`emit_plt_thunk`, `ccall.cpp`) built for AArch64 Darwin
   marks its call `tail`.  Elsewhere the call is `musttail`, which LLVM
   rejected there (JuliaLang/julia#44107), so the thunk kept a frame of its

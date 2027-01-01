@@ -387,6 +387,29 @@ let script = """
         """
     @test readchomp(`$(Base.julia_cmd()) --compile=min --startup-file=no -e $script`) == "6"
 end
+# ... and one whose catch block is a loop's header, so the back edge reaches its PhiC nodes
+let script = """
+        using Core: OpaqueClosure
+        @noinline throw_if(c) = c && error()
+        function f(r)
+            x = 0
+            try
+                x = 1
+                throw_if(true)
+            catch
+                while r[] < 3
+                    r[] += 1
+                    x += 1
+                end
+            end
+            return x
+        end
+        ir = first(only(Base.code_ircode(f, (Base.RefValue{Int},))))
+        ir.argtypes[1] = Tuple{}
+        print(OpaqueClosure(ir)(Ref(0)))
+        """
+    @test readchomp(`$(Base.julia_cmd()) --compile=min --startup-file=no -e $script`) == "4"
+end
 
 # variadic arguments
 let src = code_typed((Int,Int)) do x, y...

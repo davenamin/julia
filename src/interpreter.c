@@ -685,7 +685,6 @@ static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip,
         jl_value_t *stmt = jl_array_ptr_ref(stmts, ip);
         assert(!jl_is_phinode(stmt));
         size_t next_ip = ip + 1;
-        assert(!jl_is_phinode(stmt) && !jl_is_phicnode(stmt) && "malformed IR");
         if (jl_is_gotonode(stmt)) {
             next_ip = jl_gotonode_label(stmt) - 1;
         }
@@ -721,6 +720,11 @@ static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip,
             assert(jl_is_ssavalue(phic));
             ssize_t id = ((jl_ssavalue_t*)phic)->id - 1;
             s->locals[jl_source_nslots(s->src) + id] = val;
+        }
+        else if (jl_is_phicnode(stmt)) {
+            // A catch block that is also a loop's header is reached by the loop's back
+            // edge too.  The Upsilons at the end of the edge's block have given its PhiC
+            // nodes their values, which they keep.
         }
         else if (jl_is_enternode(stmt)) {
             jl_enter_handler(ct, &__eh);
