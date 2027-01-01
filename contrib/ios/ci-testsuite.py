@@ -321,6 +321,62 @@ def cmd_partition(a):
 
 
 # ---------------------------------------------------------------------------
+# select
+
+
+def cmd_select(a):
+    """Narrow a listed and partitioned suite to what a run asked for: some
+    tests, as one shard, or some of its shards.  A name picks the test of
+    that name and those under it (LinearAlgebra, LinearAlgebra/matmul and
+    the rest).  The seed stays the suite's."""
+    tests = read_lines(os.path.join(a.from_dir, "tests.txt"))
+    shard_files = {}
+    for path in glob.glob(os.path.join(a.from_dir, "shard-*.txt")):
+        shard_files[int(re.search(r"shard-(\d+)\.txt$", path)[1])] = read_lines(path)
+    seed_path = os.path.join(a.from_dir, "seed")
+    seed = open(seed_path).read() if os.path.isfile(seed_path) else None
+
+    names = a.names.replace(",", " ").split()
+    wanted = [int(k) for k in a.shards.replace(",", " ").split()]
+    if names:
+        picked, unknown = set(), []
+        for n in names:
+            n = n.strip("/")
+            hit = [t for t in tests if t == n or t.startswith(n + "/")]
+            if not hit:
+                unknown.append(n)
+            picked.update(hit)
+        if unknown:
+            die("not in the suite's list: %s" % " ".join(unknown))
+        tests = [t for t in tests if t in picked]
+        shards = {1: tests}
+    else:
+        missing = [k for k in wanted if k not in shard_files]
+        if missing:
+            die("the suite has no shard %s (it has %s)" % (
+                " ".join(map(str, missing)), " ".join(map(str, sorted(shard_files)))))
+        shards = {k: shard_files[k] for k in (wanted or sorted(shard_files))}
+        members = set(t for s in shards.values() for t in s)
+        tests = [t for t in tests if t in members]
+    if not tests:
+        die("nothing selected")
+
+    os.makedirs(a.out_dir, exist_ok=True)
+    for path in glob.glob(os.path.join(a.out_dir, "shard-*.txt")):
+        os.remove(path)
+    for k, members in shards.items():
+        with open(os.path.join(a.out_dir, "shard-%d.txt" % k), "w") as f:
+            f.write("\n".join(members) + "\n")
+    with open(os.path.join(a.out_dir, "tests.txt"), "w") as f:
+        f.write("\n".join(tests) + "\n")
+    if seed is not None:
+        with open(os.path.join(a.out_dir, "seed"), "w") as f:
+            f.write(seed)
+    github_output(shards=json.dumps(sorted(shards)), shard_count=len(shards))
+    log("selected %d tests in shard(s) %s" % (len(tests), " ".join(map(str, sorted(shards)))))
+
+
+# ---------------------------------------------------------------------------
 # run
 
 
@@ -925,6 +981,14 @@ def main():
     p.add_argument("--durations", help="TSV of test<TAB>seconds from an earlier run")
     p.add_argument("--out-dir", required=True)
     p.set_defaults(func=cmd_partition)
+
+    p = sub.add_parser("select", help="narrow a partitioned suite to some tests or shards")
+    p.add_argument("--from", dest="from_dir", required=True,
+                   help="directory holding tests.txt, seed and shard-N.txt")
+    p.add_argument("--out-dir", required=True)
+    p.add_argument("--names", default="", help="tests to run, as one shard")
+    p.add_argument("--shards", default="", help="shards to keep (all if neither is given)")
+    p.set_defaults(func=cmd_select)
 
     p = sub.add_parser("run", help="run one shard")
     add_harness_args(p)

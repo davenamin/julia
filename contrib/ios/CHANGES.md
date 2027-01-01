@@ -653,7 +653,11 @@ because the expensive pieces are shared:
 
 The iOS jobs take hours and are opt-in: start them from the Actions tab,
 put `[run-ios]` in a PR title, or put `[run-ios]` in the commit message of a
-push.
+push.  A run started by hand, which no push cancels, can do less: run only
+some tests as one shard (`tests`), run an earlier run's suite on its build
+with none of its own (`reuse_build_from`, with `shards` to pick some), or
+wait less than three hours for a dropped job's last try
+(`retry_wait_minutes`).
 
 The simulator is the only place iOS-targeted code executes in CI, and what
 it shows has a boundary.  It defines `TARGET_OS_IPHONE`, so everything behind

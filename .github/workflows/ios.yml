@@ -36,9 +36,26 @@ name: iOS port
 # host-build-dropped).
 #
 # The iOS stages cost hours, so they never run by default.  Opt in either
-# from the Actions tab (Run workflow), or by putting `[run-ios]` in a commit
-# message -- the latter so an automation that can push but has no
-# `actions: write` token can still drive a build.
+# from the Actions tab (Run workflow, or the API's workflow dispatch), or by
+# putting `[run-ios]` in a commit message -- the latter so an automation that
+# can push but has no `actions: write` token can still drive a build.
+#
+# A run started by hand can also do less than a push's:
+#
+#   tests             Only these test sets of the IOS_CODEGEN=0 suite, on one
+#                     runner, and not the simulator build with codegen: an
+#                     hour to check a fix rather than the whole suite's three.
+#   reuse_build_from  No build at all: the suite's shards run on the build an
+#                     earlier run of this workflow made (while GitHub keeps
+#                     its ios-sim-nocodegen-suite artifact, three days), with
+#                     this commit's test files, known failures and driver.
+#                     With `shards`, only those of its shards; with `tests`,
+#                     only those tests.
+#   retry_wait_minutes  How long a job GitHub dropped twice waits for its
+#                     last try (three hours otherwise).
+#
+# A push cancels the run of an earlier push to its branch, but not a run
+# started by hand, which has a concurrency group of its own.
 #
 # Caching, and what is deliberately not cached:
 #
@@ -91,9 +108,26 @@ on:
         description: 'Build the device slice (cannot be run here)'
         type: boolean
         default: false
+      tests:
+        description: 'Only these IOS_CODEGEN=0 suite tests, space separated (LinearAlgebra means all of LinearAlgebra/...); skips the simulator build with codegen'
+        type: string
+        default: ''
+      reuse_build_from:
+        description: 'Run the IOS_CODEGEN=0 suite on the build of this earlier run (its ID) instead of building'
+        type: string
+        default: ''
+      shards:
+        description: 'With reuse_build_from: only these of its shards, space separated'
+        type: string
+        default: ''
+      retry_wait_minutes:
+        description: 'Minutes a job GitHub dropped twice waits for its last try (at most 190)'
+        type: number
+        default: 180
 
 concurrency:
-  group: ios-${{ github.ref }}
+  # A run started by hand has a group of its own, which no push cancels.
+  group: ios-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && format('-dispatch-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 defaults:
@@ -130,8 +164,12 @@ jobs:
   host-build:
     name: macOS host build
     needs: checks
-    # A re-run leaves this to host-build-dropped (see there).
-    if: github.run_attempt == '1'
+    # A re-run leaves this to host-build-dropped (see there).  Nothing is
+    # built on an earlier run's build (reuse_build_from): the jobs after this
+    # one all wait for a build that is not made.
+    if: >-
+      github.run_attempt == '1' &&
+      !(github.event_name == 'workflow_dispatch' && inputs.reuse_build_from != '')
     runs-on: macos-latest
     timeout-minutes: &host-build-timeout 90
     steps: &host-build-steps
@@ -394,12 +432,13 @@ jobs:
     # After the test suite, which alone needs the IOS_CODEGEN=0 build: until
     # then this would only compete with it and the shards for macOS runners.
     needs: [host-build-dropped, host-build-dropped-again, host-build-third, ios-sim-nocodegen-report]
+    # Not in a run of only some tests (`tests`), which checks those alone.
     if: >-
       github.run_attempt == '1' &&
       (needs.host-build-dropped.outputs.built == 'true' || needs.host-build-dropped-again.outputs.built == 'true' ||
        needs.host-build-third.result == 'success') &&
       !cancelled() &&
-      ((github.event_name == 'workflow_dispatch' && inputs.run_ios_sim) ||
+      ((github.event_name == 'workflow_dispatch' && inputs.run_ios_sim && inputs.tests == '') ||
        (github.event_name == 'pull_request' && contains(github.event.pull_request.title, '[run-ios]')) ||
        contains(github.event.head_commit.message, '[run-ios]'))
     runs-on: macos-latest
@@ -1251,8 +1290,12 @@ jobs:
       # reproduces from the summary.  Done before the self-tests below so
       # that a self-test failure still leaves the shards their run: they are
       # the broader signal of the two.
+      # A run of only some tests (`tests`) lists the whole suite all the same,
+      # so that a name it does not have is an error, and runs those as one shard.
       - name: List and partition the full test suite
         id: suite
+        env:
+          TESTS: ${{ github.event_name == 'workflow_dispatch' && inputs.tests || '' }}
         run: |
           mkdir -p testsuite
           python3 contrib/ios/ci-testsuite.py list \
@@ -1262,6 +1305,11 @@ jobs:
               --depot-root "$RUNNER_TEMP/depots" \
               --out testsuite/tests.txt
           python3 -c 'import secrets; print(secrets.randbits(128))' > testsuite/seed
+          if [ -n "$TESTS" ]; then
+              python3 contrib/ios/ci-testsuite.py select \
+                  --from testsuite --out-dir testsuite --names "$TESTS"
+              exit 0
+          fi
           # Balances on durations from an earlier run when the tree has them
           # (the report job publishes the file), and by count otherwise.
           python3 contrib/ios/ci-testsuite.py partition \
@@ -1400,19 +1448,59 @@ jobs:
     steps: &shard-steps
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: contrib/ios
+          # The test files for a run on an earlier run's build (see below).
+          sparse-checkout: |
+            contrib/ios
+            test
+            stdlib
+            Compiler/test
 
       - uses: actions/download-artifact@v4
+        if: github.event_name != 'workflow_dispatch' || inputs.reuse_build_from == ''
         with:
           name: ios-sim-nocodegen-suite
           path: ${{ runner.temp }}
+      # On an earlier run's build (reuse_build_from): that run's build, and
+      # the selection of its tests ios-sim-nocodegen-reuse-plan made.
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.reuse_build_from != ''
+        with:
+          name: ios-sim-nocodegen-suite
+          path: ${{ runner.temp }}
+          run-id: ${{ inputs.reuse_build_from }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.reuse_build_from != ''
+        with:
+          name: ios-sim-nocodegen-testlist
+          path: ${{ runner.temp }}/testlist
       - name: Restore the build
         env:
           SHARD: ${{ matrix.shard }}
+          REUSED: ${{ github.event_name == 'workflow_dispatch' && inputs.reuse_build_from || '' }}
         run: |
           tar -xzf "$RUNNER_TEMP/ios-sim-nocodegen-suite.tar.gz"
           rm -f "$RUNNER_TEMP/ios-sim-nocodegen-suite.tar.gz"
           file iostests
+          if [ -n "$REUSED" ]; then
+              # This commit's test files over the ones the build staged (see
+              # IOS_STAGE_TESTS in build-xcframework.sh), leaving what the
+              # build added; cp writes into a file that is there, so
+              # share/julia/Compiler stays hard links to Compiler.
+              rm -rf testsuite
+              cp -R "$RUNNER_TEMP/testlist" testsuite
+              res=ios-out/julia-runtime-resources
+              v="v$(cut -d. -f1-2 < VERSION)"
+              cp -RL test/. "$res/test/"
+              cp -RL test/. "$res/share/julia/test/"
+              cp contrib/ios/ios_runtests.jl "$res/test/ios_runtests.jl"
+              cp -RL Compiler/test/. "$res/Compiler/test/"
+              for d in stdlib/*/test; do
+                  t="$res/share/julia/stdlib/$v/$(basename "$(dirname "$d")")/test"
+                  if [ -d "$t" ]; then cp -RL "$d/." "$t/"; fi
+              done
+              echo "the build of run $REUSED, with this commit's test files"
+          fi
           echo "shard $SHARD: $(grep -c . "testsuite/shard-$SHARD.txt") test sets, seed $(cat testsuite/seed)"
 
       - name: Boot a simulator
@@ -1683,21 +1771,28 @@ jobs:
     permissions:
       actions: read
     steps:
-      - name: Wait until three hours after the last second try was dropped
+      - name: Wait after the last second try was dropped (three hours unless asked otherwise)
         env:
           GH_TOKEN: ${{ github.token }}
           FRESH: ${{ needs.ios-sim-nocodegen-unrun-twice.outputs.fresh }}
+          # As the builds' waits take it (see host-build-wait).
+          WAIT_MINUTES: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.retry_wait_minutes) || '' }}
         run: |
           if [ "$FRESH" = true ]; then
               echo "a re-run's first try at these shards: not waiting"
               exit 0
           fi
+          minutes=${WAIT_MINUTES:-180}
+          case $minutes in
+              ''|*[!0-9]*) echo "::error::retry_wait_minutes is not a whole number: $minutes"; exit 1 ;;
+          esac
+          if [ "$minutes" -gt 190 ]; then minutes=190; fi
           api="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
           last=$(gh api "$api?per_page=100" | jq '[.jobs[]
               | select(.name | test("^Julia test suite, IOS_CODEGEN=0 simulator \\(shard [0-9]+, run again\\)$"))
               | select(.conclusion == "cancelled" and (.steps | length) == 0)
               | .completed_at | fromdate] | max // 0')
-          left=$(( last + 3 * 3600 - $(date +%s) ))
+          left=$(( last + minutes * 60 - $(date +%s) ))
           if [ "$left" -gt 0 ]; then
               echo "waiting $(( left / 60 )) minutes"
               sleep "$left"
@@ -1727,7 +1822,7 @@ jobs:
       needs.ios-sim-nocodegen-dropped-again.outputs.published == 'true' || needs.ios-sim-nocodegen-third.outputs.shards != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    steps:
+    steps: &report-steps
       - uses: actions/checkout@v4
         with:
           sparse-checkout: contrib/ios
@@ -1758,6 +1853,82 @@ jobs:
           path: testsuite-durations.tsv
           if-no-files-found: ignore
           retention-days: 14
+
+  # A run on an earlier run's build (reuse_build_from) builds nothing: these
+  # three jobs take the place of everything from the host build to the
+  # report, running shards of that run's suite (or, with `tests`, some of its
+  # tests as one shard) on its ios-sim-nocodegen-suite artifact.  No try
+  # follows a shard GitHub drops here: Re-run failed jobs runs it again, at
+  # no build's cost.
+  ios-sim-nocodegen-reuse-plan:
+    name: Shards to run on an earlier run's build (IOS_CODEGEN=0 simulator)
+    if: github.event_name == 'workflow_dispatch' && inputs.reuse_build_from != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      # A JSON list of shard numbers.
+      shards: ${{ steps.select.outputs.shards }}
+    steps:
+      - name: Check the earlier run's build is still there
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM: ${{ inputs.reuse_build_from }}
+        run: |
+          n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FROM/artifacts?per_page=100" --jq \
+              '[.artifacts[] | select(.name == "ios-sim-nocodegen-suite" and (.expired | not))] | length')
+          if [ "$n" = 0 ]; then
+              echo "::error::run $FROM has no ios-sim-nocodegen-suite artifact: its build did not finish, or GitHub has let it expire"
+              exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: contrib/ios
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-sim-nocodegen-testlist
+          path: from
+          run-id: ${{ inputs.reuse_build_from }}
+          github-token: ${{ github.token }}
+      - id: select
+        env:
+          TESTS: ${{ inputs.tests }}
+          SHARDS: ${{ inputs.shards }}
+        run: |
+          python3 contrib/ios/ci-testsuite.py select \
+              --from from --out-dir testsuite --names "$TESTS" --shards "$SHARDS"
+      # What the shards run, and the report counts.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-sim-nocodegen-testlist
+          path: testsuite
+          retention-days: 14
+
+  ios-sim-nocodegen-reuse-suite:
+    name: "Julia test suite, IOS_CODEGEN=0 simulator (shard ${{ matrix.shard }}, earlier build)"
+    needs: ios-sim-nocodegen-reuse-plan
+    if: needs.ios-sim-nocodegen-reuse-plan.outputs.shards != ''
+    runs-on: macos-latest
+    timeout-minutes: *ios-timeout
+    permissions:
+      actions: read
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.ios-sim-nocodegen-reuse-plan.outputs.shards) }}
+    env: *shard-env
+    steps: *shard-steps
+
+  ios-sim-nocodegen-reuse-report:
+    name: Julia test suite report (IOS_CODEGEN=0 simulator, earlier build)
+    needs: [ios-sim-nocodegen-reuse-plan, ios-sim-nocodegen-reuse-suite]
+    if: ${{ !cancelled() && needs.ios-sim-nocodegen-reuse-plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps: *report-steps
 
   ios-build:
     name: iOS device cross-build
@@ -1965,6 +2136,7 @@ jobs:
     needs: [host-build, checks]
     if: >-
       always() &&
+      !(github.event_name == 'workflow_dispatch' && inputs.reuse_build_from != '') &&
       (needs.host-build.result != 'skipped' ||
        (github.run_attempt != '1' && needs.checks.result == 'success'))
     runs-on: ubuntu-latest
@@ -2119,14 +2291,27 @@ jobs:
     env:
       FRESH: ${{ needs.host-build-dropped-again.outputs.fresh }}
     steps: &wait-steps
-      - name: Wait 3 hours for macOS runners to free up
+      - name: Wait for macOS runners to free up
+        env:
+          # Three hours, unless a run started by hand says otherwise (as a
+          # string, since a number 0 would read as false here).
+          WAIT_MINUTES: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.retry_wait_minutes) || '' }}
         run: |
+          minutes=${WAIT_MINUTES:-180}
+          case $minutes in
+              ''|*[!0-9]*) echo "::error::retry_wait_minutes is not a whole number: $minutes"; exit 1 ;;
+          esac
+          if [ "$minutes" -gt 190 ]; then
+              echo "::warning::waiting 190 minutes, not $minutes: this job stops at 200"
+              minutes=190
+          fi
           # A re-run that has not yet tried the build does not wait: someone
           # pressed Re-run, or its dropped tries are an earlier attempt's.
           if [ "$FRESH" = true ]; then
               echo "a re-run's first try at this build: not waiting"
           else
-              sleep 10800
+              echo "waiting $minutes minutes"
+              sleep $((minutes * 60))
           fi
 
   host-build-third:
@@ -2146,7 +2331,7 @@ jobs:
        (github.run_attempt != '1' &&
         (needs.host-build-dropped.outputs.built == 'true' || needs.host-build-dropped-again.outputs.built == 'true' ||
          needs.host-build-third.result == 'success') &&
-        ((github.event_name == 'workflow_dispatch' && inputs.run_ios_sim) ||
+        ((github.event_name == 'workflow_dispatch' && inputs.run_ios_sim && inputs.tests == '') ||
          (github.event_name == 'pull_request' && contains(github.event.pull_request.title, '[run-ios]')) ||
          contains(github.event.head_commit.message, '[run-ios]'))))
     runs-on: ubuntu-latest
