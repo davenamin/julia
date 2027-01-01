@@ -104,6 +104,32 @@ if Sys.isunix()
         @test occursin("==== Thread ", err_s)
         @test occursin("==== Done", err_s)
     end
+    # ... including the interpreted frames of the task it stops
+    @testset "SIGQUIT prints interpreted frames" begin
+        script = """
+            mutable struct RLimit
+                cur::Int64
+                max::Int64
+            end
+            const RLIMIT_CORE = 4 # from /usr/include/sys/resource.h
+            ccall(:setrlimit, Cint, (Cint, Ref{RLimit}), RLIMIT_CORE, Ref(RLimit(0, 0)))
+            function spin_until_sigquit()
+                write(stdout, "r")
+                while true end
+            end
+            spin_until_sigquit()
+        """
+        exename = `$(Base.julia_cmd()) --startup-file=no --color=no --compile=min`
+        errp = PipeBuffer()
+        p = open(pipeline(`$exename -e $script`, stderr=errp), "r")
+        @test read(p, UInt8) == UInt8('r')
+        t = Timer(0, interval=10) do t; Base.kill(p, Base.SIGQUIT); end
+        wait(p)
+        close(t)
+        err_s = readchomp(errp)
+        @test Base.process_signaled(p) && p.termsignal == Base.SIGQUIT
+        @test occursin("spin_until_sigquit at ", err_s)
+    end
 end
 
 @testset "julia_cmd" begin

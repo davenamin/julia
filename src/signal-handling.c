@@ -644,6 +644,8 @@ void jl_fprint_critical_error(ios_t *s, int sig, int si_code, bt_context_t *cont
     size_t *bt_size = ct ? &ct->ptls->bt_size : NULL;
     size_t i, n = ct ? *bt_size : 0;
     if (sig) {
+        // the GC frame chain, where the task's interpreted frames are found
+        jl_gcframe_t *gcstack = ct ? ct->gcstack : NULL;
         // kill this task, so that we cannot get back to it accidentally (via an untimely ^C or jl_fprint_backtrace in jl_exit)
         // and also resets the state of ct and ptls so that some code can run on this task again
         jl_task_frame_noreturn(ct);
@@ -672,7 +674,12 @@ void jl_fprint_critical_error(ios_t *s, int sig, int si_code, bt_context_t *cont
         else
             jl_safe_fprintf(s, "\n[%d] signal %d: %s\n", getpid(), sig, strsignal(sig));
         if (sig == SIGQUIT) {
+            // as the other tasks' backtraces, with the interpreted frames
+            if (ct)
+                ct->gcstack = gcstack;
             jl_print_task_backtraces(0);
+            if (ct)
+                ct->gcstack = NULL;
         }
     }
     jl_safe_fprintf(s, "in expression starting at %s:%d\n", jl_atomic_load_relaxed(&jl_filename), jl_atomic_load_relaxed(&jl_lineno));

@@ -362,6 +362,12 @@ merge has to look at even if it never builds for iOS:
   table does not have; without LLVM nothing can say, and the runtime's table
   lacks names LLVM takes (`x86-64-v3`), so such a name is taken, as before,
   for the features it lists.
+- On SIGQUIT (`jl_fprint_critical_error`, `signal-handling.c`) the
+  backtrace of the task the signal stopped names its interpreted frames, as
+  those of the other tasks do.  It gave up the task's GC frame chain, where
+  an interpreted frame is found, before printing them, so it showed only the
+  interpreter's own C frames.  On iOS, where a test that runs out of time is
+  stopped with SIGQUIT, that is nearly every frame.
 - `base/timing.jl` precompiles `gc_bytes(::RefValue{Int64})`, the reading
   `@allocated` takes on each side of what it measures.  It inlined, so no
   image compiled it; a JIT compiles it on first use, as it does any method

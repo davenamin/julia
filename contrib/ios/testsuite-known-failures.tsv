@@ -194,27 +194,27 @@ broadcast	test/broadcast.jl:1208	interpreter	an @allocated/@allocations bound me
 ccall	test/ccall.jl:1703 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 ccall	test/ccall.jl:1964 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 ccall	test/ccall.jl:1978 (outside @test)	codegen	code_llvm/code_native, which need the code generator
-cmdlineargs	test/cmdlineargs.jl:256	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
-cmdlineargs	test/cmdlineargs.jl:257	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
-cmdlineargs	test/cmdlineargs.jl:258	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
-cmdlineargs	test/cmdlineargs.jl:263	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
-cmdlineargs	test/cmdlineargs.jl:264	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
-cmdlineargs	test/cmdlineargs.jl:265	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
-cmdlineargs	test/cmdlineargs.jl:277 (outside @test, from test/cmdlineargs.jl:706)	interpreter	--track-allocation is counted by compiled code; interpreted code writes no .mem file, which the test reads outside @test, ending there the top-level `let` it is in (lines 277 to 1109) (stock julia with --compile=min children does the same)
-cmdlineargs	test/cmdlineargs.jl:397	codegen	an invalid --cpu-target name is rejected by LLVM as the code generator sets up its target machine; without LLVM nothing can tell a name the runtime's own table lacks from one LLVM takes (x86-64-v3), so the runtime takes it for the features it lists, and julia starts
-cmdlineargs	test/cmdlineargs.jl:398	codegen	an invalid --cpu-target name is rejected by LLVM as the code generator sets up its target machine; without LLVM nothing can tell a name the runtime's own table lacks from one LLVM takes (x86-64-v3), so the runtime takes it for the features it lists, and julia starts
-cmdlineargs	test/cmdlineargs.jl:440	codegen	an invalid --cpu-target name is rejected by LLVM as the code generator sets up its target machine; without LLVM nothing can tell a name the runtime's own table lacks from one LLVM takes (x86-64-v3), so the runtime takes it for the features it lists, and julia starts
-cmdlineargs	test/cmdlineargs.jl:555	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
-cmdlineargs	test/cmdlineargs.jl:561	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
-cmdlineargs	test/cmdlineargs.jl:567	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
-cmdlineargs	test/cmdlineargs.jl:576	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
-cmdlineargs	test/cmdlineargs.jl:585	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
-cmdlineargs	test/cmdlineargs.jl:597	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
-cmdlineargs	test/cmdlineargs.jl:608	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
-cmdlineargs	test/cmdlineargs.jl:619	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
-cmdlineargs	test/cmdlineargs.jl:640	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
-cmdlineargs	test/cmdlineargs.jl:663	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
-cmdlineargs	test/cmdlineargs.jl:1497	codegen	--output-o writes native code, which needs the code generator
+cmdlineargs	test/cmdlineargs.jl:282	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
+cmdlineargs	test/cmdlineargs.jl:283	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
+cmdlineargs	test/cmdlineargs.jl:284	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
+cmdlineargs	test/cmdlineargs.jl:289	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
+cmdlineargs	test/cmdlineargs.jl:290	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
+cmdlineargs	test/cmdlineargs.jl:291	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
+cmdlineargs	test/cmdlineargs.jl:303 (outside @test, from test/cmdlineargs.jl:732)	interpreter	--track-allocation is counted by compiled code; interpreted code writes no .mem file, which the test reads outside @test, ending there the top-level `let` it is in (lines 303 to 1174) (stock julia with --compile=min children does the same)
+cmdlineargs	test/cmdlineargs.jl:423	codegen	an invalid --cpu-target name is rejected by LLVM as the code generator sets up its target machine; without LLVM nothing can tell a name the runtime's own table lacks from one LLVM takes (x86-64-v3), so the runtime takes it for the features it lists, and julia starts
+cmdlineargs	test/cmdlineargs.jl:424	codegen	an invalid --cpu-target name is rejected by LLVM as the code generator sets up its target machine; without LLVM nothing can tell a name the runtime's own table lacks from one LLVM takes (x86-64-v3), so the runtime takes it for the features it lists, and julia starts
+cmdlineargs	test/cmdlineargs.jl:466	codegen	an invalid --cpu-target name is rejected by LLVM as the code generator sets up its target machine; without LLVM nothing can tell a name the runtime's own table lacks from one LLVM takes (x86-64-v3), so the runtime takes it for the features it lists, and julia starts
+cmdlineargs	test/cmdlineargs.jl:581	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
+cmdlineargs	test/cmdlineargs.jl:587	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
+cmdlineargs	test/cmdlineargs.jl:593	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
+cmdlineargs	test/cmdlineargs.jl:602	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
+cmdlineargs	test/cmdlineargs.jl:611	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
+cmdlineargs	test/cmdlineargs.jl:623	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
+cmdlineargs	test/cmdlineargs.jl:634	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
+cmdlineargs	test/cmdlineargs.jl:645	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
+cmdlineargs	test/cmdlineargs.jl:666	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
+cmdlineargs	test/cmdlineargs.jl:689	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
+cmdlineargs	test/cmdlineargs.jl:1523	codegen	--output-o writes native code, which needs the code generator
 compileall	test/compileall.jl:57	codegen	--compile=all --output-o writes native code
 core	test/core.jl:4921 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 core	test/core.jl:4936 (outside @test)	codegen	code_llvm/code_native, which need the code generator
