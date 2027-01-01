@@ -615,6 +615,16 @@ end
 
 const SRC_DIR = normpath(Base.SOURCEDIR, "src")
 
+# The directory of Julia's own libraries: `lib` in its installation, or on iOS,
+# where each ships as a framework of its own, the directory of those frameworks.
+function julia_lib_dir()
+    if Base.IOS
+        p = ccall(:jl_get_libjulia_internal_path, Cstring, ())
+        p == C_NULL || return dirname(dirname(unsafe_string(p)))
+    end
+    return abspath(Sys.BINDIR, Base.LIBDIR)
+end
+
 # Take a file-system path and try to form a concise representation of it
 # based on the package ecosystem
 # filenamecache is a dict of spath -> (fullpath or "" if !isfile, modulename, shortpath)
@@ -623,7 +633,7 @@ function short_path(spath::Symbol, filenamecache::Dict{Symbol, Tuple{String,Stri
         path = Base.fixup_stdlib_path(string(spath))
         path_norm = normpath(path)
         possible_base_path = normpath(Sys.BINDIR, Base.DATAROOTDIR, "julia", "base", path)
-        lib_dir = abspath(Sys.BINDIR, Base.LIBDIR)
+        lib_dir = julia_lib_dir()
         compiler_dir = normpath(Base.DATAROOT, "julia", "Compiler/")
         if startswith(path_norm, SRC_DIR)
             remainder = only(split(path_norm, SRC_DIR, keepempty=false))

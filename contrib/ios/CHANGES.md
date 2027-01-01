@@ -295,6 +295,9 @@ directory is separate from `deps/patches/` because the two namespaces overlap
 
 - `CompilerSupportLibraries_jll`, `OpenBLAS_jll` — do not load the GCC
   runtime libraries or libgfortran on iOS, which has neither.
+- `Profile` prints the directory Julia's frameworks are in as `@julialib` on
+  iOS, as it prints `lib` elsewhere: each of Julia's libraries ships there as
+  a framework of its own, and none is under `lib`.
 - `stdlib/patches/Downloads-ios-precompile-guard.patch` — guards `Downloads.jl`'s
   top-level precompile workload with `if Base.generating_output()` so loading
   `Downloads` (and therefore `Pkg`) from source in interpreter-only /
