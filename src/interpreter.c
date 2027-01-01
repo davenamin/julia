@@ -658,7 +658,9 @@ typedef struct _interp_live_t {
 } interp_live_t;
 
 // Statements eval_phi evaluates with the phi nodes around them (it stops at any other).
-static int interp_phi_block_allows(jl_value_t *e) JL_NOTSAFEPOINT
+// An EnterNode is no constant: evaluated there, its handler would never be pushed
+// (and its :leave would unwind to an outer one).
+static inline int interp_phi_block_allows(jl_value_t *e) JL_NOTSAFEPOINT
 {
     return !(jl_is_expr(e) || jl_is_returnnode(e) || jl_is_gotoifnot(e) ||
              jl_is_gotonode(e) || jl_is_phicnode(e) || jl_is_upsilonnode(e) ||
@@ -666,7 +668,7 @@ static int interp_phi_block_allows(jl_value_t *e) JL_NOTSAFEPOINT
 }
 
 // The statement eval_phi(to) returns.
-static size_t interp_phi_block_end(jl_array_t *stmts, size_t ns, size_t to) JL_NOTSAFEPOINT
+static inline size_t interp_phi_block_end(jl_array_t *stmts, size_t ns, size_t to) JL_NOTSAFEPOINT
 {
     size_t last_phi = 0;
     for (size_t i = to; i < ns; i++) {
@@ -1814,34 +1816,14 @@ static jl_value_t *eval_value(jl_value_t *e, interpreter_state *s)
     abort();
 }
 
-// phi nodes don't behave like proper instructions, so we require a special interpreter to handle them
-static size_t eval_phi(jl_array_t *stmts, interpreter_state *s, size_t ns, size_t to)
+// The phi block at `to`, which interp_phi_block_end says ends at `end`: its phi nodes
+// take their values from the edge `s->ip` left by.
+static size_t NOINLINE eval_phi_block(jl_array_t *stmts, interpreter_state *s, size_t ns, size_t to, size_t end)
 {
     size_t from = s->ip;
     size_t entered = to;
-    size_t ip = to;
-    unsigned nphiblockstmts = 0;
-    unsigned last_phi = 0;
-    for (ip = to; ip < ns; ip++) {
-        jl_value_t *e = jl_array_ptr_ref(stmts, ip);
-        if (!jl_is_phinode(e)) {
-            // An EnterNode is no constant: evaluated here, its handler would never be
-            // pushed (and its :leave would unwind to an outer one).
-            if (!interp_phi_block_allows(e)) {
-                break;
-            }
-            // Everything else is allowed in the phi-block for implementation
-            // convenience - fall through.
-        } else {
-            last_phi = nphiblockstmts + 1;
-        }
-        nphiblockstmts += 1;
-    }
-    // Cut off the phi block at the last phi node. For global refs that are not
-    // actually in the phi block, we want to evaluate them in the regular interpreter
-    // loop instead to make sure exception state is set up properly in case they throw.
-    nphiblockstmts = last_phi;
-    ip = to + last_phi;
+    unsigned nphiblockstmts = end - to;
+    size_t ip = end;
     if (s->log) {
         for (unsigned i = 0; i < nphiblockstmts; i++)
             interp_log_stmt(s->log, to + i);
@@ -1923,6 +1905,20 @@ static size_t eval_phi(jl_array_t *stmts, interpreter_state *s, size_t ns, size_
     if (s->live)
         interp_live_enter(s, entered);
     return ip;
+}
+
+// phi nodes don't behave like proper instructions, so we require a special interpreter to handle them
+static inline size_t eval_phi(jl_array_t *stmts, interpreter_state *s, size_t ns, size_t to)
+{
+    // Cut off the phi block at the last phi node. For global refs that are not
+    // actually in the phi block, we want to evaluate them in the regular interpreter
+    // loop instead to make sure exception state is set up properly in case they throw.
+    size_t end = interp_phi_block_end(stmts, ns, to);
+    if (end != to) // most statements have no phi node after them
+        return eval_phi_block(stmts, s, ns, to, end);
+    if (s->live)
+        interp_live_enter(s, to);
+    return to;
 }
 
 // The PhiC node an Upsilon node at `ip` (0-based) gives a value to.

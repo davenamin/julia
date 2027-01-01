@@ -400,6 +400,11 @@ merge has to look at even if it never builds for iOS:
   1250 bytes of stack and takes about 690, so recursion nearly twice as deep
   fits in a stack.  The 10000-deep recursions of `errorshow`'s long-trace
   tests overflowed the simulator's 8 MiB main thread.
+- `eval_phi` (`interpreter.c`), which runs after every statement, looks for
+  phi nodes inline and calls the function that evaluates them
+  (`eval_phi_block`) only where some follow.  That function's entry, with
+  its GC frame, cost more than the rest of most statements: on a loop of
+  arithmetic under `--compile=min` the interpreter is 13% faster.
 - On SIGQUIT (`jl_fprint_critical_error`, `signal-handling.c`) the
   backtrace of the task the signal stopped names its interpreted frames, as
   those of the other tasks do.  It gave up the task's GC frame chain, where
