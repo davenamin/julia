@@ -220,8 +220,6 @@ core	test/core.jl:5015 (outside @test)	codegen	code_llvm/code_native, which need
 core	test/core.jl:5029 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 core	test/core.jl:5295	codegen	code_llvm/code_native, which need the code generator
 core	test/core.jl:8707	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-errorshow	test/errorshow.jl:805 (outside @test)	interpreter	long StackOverflowError traces: interpreted frames recurse differently (stock --compile=min fails these and more)
-errorshow	test/errorshow.jl:904 (outside @test)	interpreter	long StackOverflowError traces: interpreted frames recurse differently (stock --compile=min fails these and more)
 fastmath	test/fastmath.jl:6 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 fastmath	test/fastmath.jl:307 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 file	test/file.jl:2221	simulator	getusername: the simulator's passwd database has no entry for the runner's uid

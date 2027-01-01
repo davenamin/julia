@@ -393,6 +393,13 @@ merge has to look at even if it never builds for iOS:
   could not free one, or run its finalizer, while the frame ran
   (JuliaLang/julia#52533 and JuliaLang/julia#54275, which `core` and `gc`
   check).
+- An interpreted call takes less C stack (`interpreter.c`): `eval_body` no
+  longer holds a `try`'s handler (`eval_enter` does, for the frames that run
+  one), and a statement's call goes to `do_call` or `do_invoke` without
+  passing through `eval_value`.  On x86-64 an interpreted call took about
+  1250 bytes of stack and takes about 690, so recursion nearly twice as deep
+  fits in a stack.  The 10000-deep recursions of `errorshow`'s long-trace
+  tests overflowed the simulator's 8 MiB main thread.
 - On SIGQUIT (`jl_fprint_critical_error`, `signal-handling.c`) the
   backtrace of the task the signal stopped names its interpreted frames, as
   those of the other tasks do.  It gave up the task's GC frame chain, where
