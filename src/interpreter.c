@@ -790,8 +790,12 @@ static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip,
             }
             else { // a real exception
                 jl_eh_restore_state(ct, &__eh);
-                ip = catch_ip;
                 assert(jl_enternode_catch_dest(stmt) != 0);
+                // catch_ip is past the catch block's PhiC nodes.  In optimized code that
+                // block can end there and fall through to one that starts with phi nodes
+                // (a loop's, say), which take their values from the edge out of it.
+                s->ip = catch_ip - 1;
+                ip = eval_phi(stmts, s, ns, catch_ip);
                 continue;
             }
         }

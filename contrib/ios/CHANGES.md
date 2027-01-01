@@ -555,7 +555,11 @@ merge has to look at even if it never builds for iOS:
   evaluates the phi nodes that start a `try` body (a loop's, taking a value
   from the `enter`'s block) and those after a `:leave`, which ends a block:
   it ran on from either without evaluating them, so the first such phi node
-  was "executed" as a statement and gave itself as its value.
+  was "executed" as a statement and gave itself as its value.  The same
+  goes for a catch block that is nothing but PhiC nodes and falls through
+  to a loop's phi nodes, as when the `catch` starts with a loop: the rest of
+  them were left undefined, and the loop's first step read NULL (a segfault
+  in `===`, for one, in 1.13.6's `undef_phic_loop` test of `core.jl`).
 - A `ccall` thunk (`emit_plt_thunk`, `ccall.cpp`) built for AArch64 Darwin
   marks its call `tail`.  Elsewhere the call is `musttail`, which LLVM
   rejected there (JuliaLang/julia#44107), so the thunk kept a frame of its
