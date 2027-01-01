@@ -1049,6 +1049,18 @@ extern "C" JL_DLLEXPORT jl_value_t* jl_reflect_clone_targets() {
     return arr;
 }
 
+// Check the command line's CPU targets as the code generator does when it sets
+// up its target machine (`createTargetMachine`, jitlayers.cpp): more than one
+// target, or an option only a process writing output can use, is an error in
+// any other process.  It is for a build without the code generator, where
+// nothing else checks them.  The code generator also asks LLVM whether a CPU
+// name this runtime does not know is valid; without LLVM nothing can say, and
+// such a name is taken, as before, for its explicit features alone.
+extern "C" JL_DLLEXPORT void jl_check_cpu_target(const char *cpu_target, int imaging)
+{
+    ensure_jit_target(cpu_target, imaging);
+}
+
 extern "C" JL_DLLEXPORT void jl_reflect_feature_names(const FeatureName **fnames, size_t *nf) {
     *fnames = feature_names;
     *nf = nfeature_names;

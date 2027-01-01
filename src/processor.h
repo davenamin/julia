@@ -234,6 +234,8 @@ JL_DLLEXPORT jl_value_t *jl_cpu_has_fma(int bits);
 // For debugging only
 JL_DLLEXPORT void jl_dump_host_cpu(void);
 JL_DLLEXPORT jl_value_t* jl_check_pkgimage_clones(char* data);
+// Check the command line's CPU targets where no code generator does
+JL_DLLEXPORT void jl_check_cpu_target(const char *cpu_target, int imaging);
 
 JL_DLLEXPORT int32_t jl_set_zero_subnormals(int8_t isZero);
 JL_DLLEXPORT int32_t jl_get_zero_subnormals(void);

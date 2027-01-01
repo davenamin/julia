@@ -353,6 +353,15 @@ merge has to look at even if it never builds for iOS:
   fallbacks did nothing, so every frame of compiled image code (`error`,
   say) was dropped from backtraces and Profile output, and crash reports
   printed no native frames at all.
+- `codegen-stubs.c`'s `jl_init_codegen` fallback checks the command line's
+  CPU targets as the code generator does when it sets up its target machine
+  (`jl_check_cpu_target`, `processor.cpp`): more than one target, or
+  `clone_all`, `opt_size` or `min_size`, only in a process writing output.
+  Without it nothing checked them, and a julia given two targets started.
+  The code generator also asks LLVM about a CPU name the runtime's own
+  table does not have; without LLVM nothing can say, and the runtime's table
+  lacks names LLVM takes (`x86-64-v3`), so such a name is taken, as before,
+  for the features it lists.
 - `base/timing.jl` precompiles `gc_bytes(::RefValue{Int64})`, the reading
   `@allocated` takes on each side of what it measures.  It inlined, so no
   image compiled it; a JIT compiles it on first use, as it does any method

@@ -201,9 +201,9 @@ cmdlineargs	test/cmdlineargs.jl:263	codegen	JULIA_LLVM_ARGS is handed to LLVM's 
 cmdlineargs	test/cmdlineargs.jl:264	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
 cmdlineargs	test/cmdlineargs.jl:265	codegen	JULIA_LLVM_ARGS is handed to LLVM's option parser by the code generator (src/codegen.cpp); without it nothing reads them, so -print-options prints nothing
 cmdlineargs	test/cmdlineargs.jl:277 (outside @test, from test/cmdlineargs.jl:706)	interpreter	--track-allocation is counted by compiled code; interpreted code writes no .mem file, which the test reads outside @test, ending there the top-level `let` it is in (lines 277 to 1109) (stock julia with --compile=min children does the same)
-cmdlineargs	test/cmdlineargs.jl:397	codegen	an invalid --cpu-target name is rejected by LLVM as the code generator sets up its target machine; without the code generator the runtime takes any name, so julia starts
-cmdlineargs	test/cmdlineargs.jl:398	codegen	an invalid --cpu-target name is rejected by LLVM as the code generator sets up its target machine; without the code generator the runtime takes any name, so julia starts
-cmdlineargs	test/cmdlineargs.jl:440	codegen	an invalid --cpu-target name is rejected by LLVM as the code generator sets up its target machine; without the code generator the runtime takes any name, so julia starts
+cmdlineargs	test/cmdlineargs.jl:397	codegen	an invalid --cpu-target name is rejected by LLVM as the code generator sets up its target machine; without LLVM nothing can tell a name the runtime's own table lacks from one LLVM takes (x86-64-v3), so the runtime takes it for the features it lists, and julia starts
+cmdlineargs	test/cmdlineargs.jl:398	codegen	an invalid --cpu-target name is rejected by LLVM as the code generator sets up its target machine; without LLVM nothing can tell a name the runtime's own table lacks from one LLVM takes (x86-64-v3), so the runtime takes it for the features it lists, and julia starts
+cmdlineargs	test/cmdlineargs.jl:440	codegen	an invalid --cpu-target name is rejected by LLVM as the code generator sets up its target machine; without LLVM nothing can tell a name the runtime's own table lacks from one LLVM takes (x86-64-v3), so the runtime takes it for the features it lists, and julia starts
 cmdlineargs	test/cmdlineargs.jl:555	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
 cmdlineargs	test/cmdlineargs.jl:561	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
 cmdlineargs	test/cmdlineargs.jl:567	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
@@ -214,8 +214,6 @@ cmdlineargs	test/cmdlineargs.jl:608	interpreter	--code-coverage is counted by co
 cmdlineargs	test/cmdlineargs.jl:619	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
 cmdlineargs	test/cmdlineargs.jl:640	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
 cmdlineargs	test/cmdlineargs.jl:663	interpreter	--code-coverage is counted by compiled code; interpreted code records none (stock julia with --compile=min children fails these too)
-cmdlineargs	test/cmdlineargs.jl:1176	codegen	more than one --cpu-target is rejected as the code generator sets up its target machine; without the code generator nothing checks, so julia starts
-cmdlineargs	test/cmdlineargs.jl:1178	codegen	more than one --cpu-target is rejected as the code generator sets up its target machine; without the code generator nothing checks, so julia starts
 cmdlineargs	test/cmdlineargs.jl:1497	codegen	--output-o writes native code, which needs the code generator
 compileall	test/compileall.jl:57	codegen	--compile=all --output-o writes native code
 core	test/core.jl:4921 (outside @test)	codegen	code_llvm/code_native, which need the code generator

@@ -31,7 +31,11 @@ JL_DLLEXPORT void jl_get_llvmf_defn_fallback(jl_llvmf_dump_t *dump, jl_method_in
 JL_DLLEXPORT void *jl_LLVMCreateDisasm_fallback(const char *TripleName, void *DisInfo, int TagType, void *GetOpInfo, void *SymbolLookUp) UNAVAILABLE
 JL_DLLEXPORT size_t jl_LLVMDisasmInstruction_fallback(void *DC, uint8_t *Bytes, uint64_t BytesSize, uint64_t PC, char *OutString, size_t OutStringSize) UNAVAILABLE
 
-JL_DLLEXPORT void jl_init_codegen_fallback(void) { }
+JL_DLLEXPORT void jl_init_codegen_fallback(void)
+{
+    // the code generator checks the CPU targets as it sets up its target machine
+    jl_check_cpu_target(jl_options.cpu_target, jl_generating_output());
+}
 
 // Without codegen there is nothing to read an image's debug info with, so a native
 // frame in an image is named from the function table the image was loaded with: the
