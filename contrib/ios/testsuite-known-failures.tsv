@@ -309,7 +309,6 @@ precompile	test/precompile.jl:2646	pkgimages	a cache with no object file records
 precompile	test/precompile.jl:2697	pkgimages	no native code is loaded with a cache, so a precompiled Core method has no invoke pointer
 precompile	test/precompile.jl:2988	codegen	a package that uses llvmcall
 precompile	test/precompile.jl:3051	codegen	a child julia loading a package whose llvmcalls load relocatable Julia globals (new in 1.13.6): llvmcall, which needs the code generator
-precompile	test/precompile.jl:3162	interpreter	calling a macro interpreted caches a specialization of it, and the file has expanded big"..." by then (stock --compile=min agrees)
 precompile	test/precompile.jl:4421	codegen	--output-o writes native code, which needs the code generator
 precompile	test/precompile.jl:4422	codegen	--output-o writes native code, which needs the code generator
 precompile	test/precompile.jl:4423	codegen	--output-o writes native code, which needs the code generator

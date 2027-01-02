@@ -494,6 +494,15 @@ merge has to look at even if it never builds for iOS:
   was precompiled: REPL's dependencies, so no REPL could be loaded from a
   fresh depot.  Given the `jl_get_function_id` fallback above, stock Julia
   does the same with `JULIA_LOAD_CODEGEN_LIB=0 --pkgimages=no`.
+- An interpreted macro with no static parameters runs its unspecialized code
+  instance, as a compiled one runs its unspecialized native code
+  (`jl_compile_method_internal`, `gf.c`).  A macro is never inferred, and
+  without codegen that fallback made and cached a code instance for every
+  signature a macro was called with, since the interpreter takes the static
+  parameters' values from the method instance it runs; the unspecialized one
+  has none, so a macro with static parameters still gets its own.  Its frame
+  in a backtrace is now the unspecialized method instance, as a compiled
+  macro's is.
 - `test/precompile.jl` asks whether `use_pkgimages` is `1` where it read it
   as a `Bool`, which throws `InexactError` for `existing` (`2`): the setting
   a julia without codegen runs with, as above.  Stock Julia fails the same

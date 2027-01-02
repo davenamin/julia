@@ -3814,6 +3814,15 @@ jl_code_instance_t *jl_compile_method_internal(jl_method_instance_t *mi, size_t 
             jl_typeinf_timing_end(inference_start, is_recompile);
             return ucache;
         }
+        // An interpreted macro with no static parameters runs its unspecialized code as
+        // a compiled one does, rather than caching a code instance for every signature
+        // it is called with: of the method instance it runs, the interpreter needs only
+        // the static parameters' values, which the unspecialized one does not have.
+        if (ucache_invoke == jl_fptr_interpret_call && jl_is_method(def) &&
+            jl_method_is_macro(def) && !jl_is_unionall(def->sig)) {
+            jl_typeinf_timing_end(inference_start, is_recompile);
+            return ucache;
+        }
         uint8_t specsigflags;
         jl_callptr_t invoke;
         void *fptr;
