@@ -243,9 +243,8 @@ directory is separate from `deps/patches/` because the two namespaces overlap
   `:foreigncall` GC roots, `gc_safe` calls, permanent deduplicated
   `@cfunction(f, ...)` pointers, GC-finalized `@cfunction($closure, ...)`
   handles, and automatic foreign-thread adoption (`jl_adopt_thread`).
-  Non-pointerfree struct returns, atomic fields, inline `Union` fields,
-  unsupported `llvm.*` intrinsics, and non-C calling conventions raise a
-  descriptive error; a null function pointer raises `UndefRefError`, as
+  Non-pointerfree struct returns, atomic fields, unsupported `llvm.*`
+  intrinsics, and non-C calling conventions raise a descriptive error; a null function pointer raises `UndefRefError`, as
   compiled code does.  Other platforms keep the original behaviour, including
   raising before any argument is evaluated.
 - `jitlayers.cpp` — on device builds with `IOS_CODEGEN=1`, raise a Julia
@@ -910,8 +909,8 @@ improves.  Every test still runs.
   `ccall("extern <sym>", llvmcall, ...)` intrinsics, and `@cfunction` callbacks
   (up to 512 simultaneously live trampoline slots), but raw-IR
   `Core.Intrinsics.llvmcall(...)`, unsupported/arch-specific `llvm.*`
-  intrinsics, non-C calling conventions, and structs with atomic or inline
-  `Union` fields require compilation into the sysimage.
+  intrinsics, and non-C calling conventions require compilation into the
+  sysimage.
 - Only pure-Julia packages can be baked into the sysimage.  A package with a
   binary (`_jll`) dependency needs that library built for iOS and shipped as
   a framework, which nothing here automates.

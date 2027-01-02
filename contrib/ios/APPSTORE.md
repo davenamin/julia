@@ -322,13 +322,13 @@ What works, and what does not:
 | NEON short vectors (`NTuple{N, VecElement{T}}` of 8 or 16 bytes) and HFAs/HVAs | yes |
 | boxed Julia values — `Any`, `String`, `Vector{T}`, `Memory{T}`, opaque types | yes, passed as the `jl_value_t*` codegen would pass |
 | `Ref{T}`, as an argument or a return type | yes — substituted the way codegen substitutes it, `Ptr{Cvoid}` in and `Any` out (and dereferenced/passed through in `@cfunction`) |
-| concrete non-opaque structs and tuples (immutable or mutable), including empty structs, at any size | yes — registers, natural/8-byte stack slots, pass-by-reference, or `x8` indirect return (`sret`) as Apple ARM64 dictates |
+| concrete non-opaque structs and tuples (immutable or mutable), including empty structs and inline `Union` fields, at any size | yes — registers, natural/8-byte stack slots, pass-by-reference, or `x8` indirect return (`sret`) as Apple ARM64 dictates |
 | any number of arguments | yes, spilling to the stack (dynamic heap fallback above 512 B) |
 | variadic callees | yes, with Apple variadic stack slots and C default promotions (`Float16`/`Float32` -> `double`, `<32`-bit ints -> `int32`), provided the signature declares them |
 | `ccall` and `cdecl` calling conventions | yes |
 | named `ccall("llvm.*", llvmcall, ...)` and `ccall("extern <sym>", llvmcall, ...)` | yes — common scalar and `VecElement` vector FP/math (`powi`, `fma`, `sqrt`, `floor`/`ceil`/`trunc`/`roundeven`, `minnum`/`maxnum`/`minimum`/`maximum`, trig/exp/log), integer/bit (`fshl`/`fshr`, `bswap`, `bitreverse`, `ctpop`, `ctlz`, `cttz`, `abs`, `smin`/`smax`/`umin`/`umax`, saturating and `*.with.overflow` ops up to 128-bit), memory (`memcpy`/`memmove`/`memset`), and optimizer hints; unsupported intrinsics raise a descriptive error |
 | `@cfunction(f, rt, at)` (`Ptr{Cvoid}`) and `@cfunction($closure, rt, at)` (`Base.CFunction`) | yes — 512-slot static `__TEXT` trampoline pool (permanent pointers are deduplicated; closure handles are GC-finalized and recycled; foreign OS threads are adopted automatically) |
-| structs with atomic fields, inline `Union` fields, or GC-pointer fields in return structs | **no** — rejected with a descriptive error |
+| structs with atomic fields, or GC-pointer fields in return structs | **no** — rejected with a descriptive error, as compiled code rejects them |
 | raw-IR `Core.Intrinsics.llvmcall(...)` and non-C calling conventions (`stdcall`, `fastcall`, etc.) | **no** |
 
 Each unsupported case raises a message naming the reason, rather than passing
