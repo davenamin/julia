@@ -7,7 +7,8 @@
 
 Return `true` if the operating system has a clipboard mechanism available.
 On macOS and Windows this is always `true`. On iOS, it checks that UIKit's
-`UIPasteboard` can be loaded. On Linux and FreeBSD, it checks
+`UIPasteboard` can be loaded and that the process is an app or an app extension,
+which the pasteboard serves. On Linux and FreeBSD, it checks
 for the presence of `xclip`, `xsel`, or `wl-copy` (from `wl-clipboard`).
 On other systems, returns `false`.
 
@@ -31,8 +32,21 @@ if Base.IOS
         Libc.Libdl.dlopen(UIKit; throw_error=false) === nothing && return C_NULL
         return objc_class("UIPasteboard")
     end
-    has_system_clipboard() = uipasteboard() != C_NULL
+    # The pasteboard serves apps and their extensions.  A process that is neither, such
+    # as an executable spawned into the simulator, has a main bundle with no identifier,
+    # and UIPasteboard blocks there rather than answering, so neither it nor UIKit is
+    # loaded there.  (NSBundle is Foundation's, which every app has loaded.)
+    function is_app()
+        bundle = ccall((:objc_msgSend, libobjc), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}),
+                       objc_class("NSBundle"), objc_sel("mainBundle"))
+        bundle == C_NULL && return false
+        id = ccall((:objc_msgSend, libobjc), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}),
+                   bundle, objc_sel("bundleIdentifier"))
+        return id != C_NULL
+    end
+    has_system_clipboard() = is_app() && uipasteboard() != C_NULL
     function general_pasteboard()
+        is_app() || error("clipboard: UIKit's pasteboard serves only apps and their extensions, and this process's main bundle has no identifier")
         cls = uipasteboard()
         cls == C_NULL && error("clipboard: UIKit's UIPasteboard is not available")
         pb = ccall((:objc_msgSend, libobjc), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}),

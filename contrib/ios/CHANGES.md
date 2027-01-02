@@ -308,7 +308,11 @@ directory is separate from `deps/patches/` because the two namespaces overlap
   a framework of its own, and none is under `lib`.
 - `InteractiveUtils` — `clipboard` copies to and pastes from UIKit's general
   pasteboard on iOS, through the Objective-C runtime.  It ran `pbcopy` and
-  `pbpaste`, as on macOS, which iOS does not have.
+  `pbpaste`, as on macOS, which iOS does not have.  The pasteboard serves
+  apps and their extensions: in a process whose main bundle has no
+  identifier, such as the simulator test harness, UIPasteboard blocks rather
+  than answering, so `clipboard` raises an error there without loading UIKit,
+  and `has_system_clipboard` is `false`.
 - `stdlib/patches/Downloads-ios-precompile-guard.patch` — guards `Downloads.jl`'s
   top-level precompile workload with `if Base.generating_output()` so loading
   `Downloads` (and therefore `Pkg`) from source in interpreter-only /
