@@ -514,6 +514,12 @@ merge has to look at even if it never builds for iOS:
   in the test itself: an inner function assigned the outer one's `task`, so
   the outer could fetch the wrong task and fail its `::Bool` assertion.
   Interpreted, the window is wide enough to lose.
+- `stdlib/LibGit2/test/bad_ca_roots.jl` takes iOS for a platform where the
+  CA roots path can be set: iOS's libgit2 uses OpenSSL, which reads the
+  path, and checks against the system's roots only when none is set (the
+  libgit2 patch above).  The test took every Apple platform to use the
+  system's TLS, which ignores the path, and so expected a CA roots file of
+  `/dev/null` to be accepted (`LibGit2/online`).
 - Without codegen, a code instance whose source was given to the JIT
   (`jl_add_codeinst_to_jit`, whose `codegen-stubs.c` fallback keeps it as
   the code instance's `inferred`) runs that source in the interpreter: the

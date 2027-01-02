@@ -7,7 +7,9 @@ using Test, LibGit2, NetworkOptions
 # we currently use system SSL/TLS on macOS and Windows platforms
 # and libgit2 cannot set the CA roots path on those systems
 # if that changes, this may need to be adjusted
-const CAN_SET_CA_ROOTS_PATH = !Sys.isapple() && !Sys.iswindows()
+# (iOS uses OpenSSL, which takes a CA roots path, and checks against the
+# system's roots only when none is set: deps/patches/libgit2-ios-openssl-sectrust.patch)
+const CAN_SET_CA_ROOTS_PATH = (!Sys.isapple() || Base.IOS) && !Sys.iswindows()
 
 # Given this is a sub-processed test file, not using @testsets avoids
 # leaking the report print into the Base test runner report
