@@ -324,11 +324,17 @@ def cmd_partition(a):
 # select
 
 
+# Tests choosetests runs only when they are named, as `make test` leaves
+# them out: its default selection, which `list` gives, does not have them
+# (test/choosetests.jl, explicit_pkg and explicit_libgit2_online).
+NAMED_ONLY_TESTS = ("Pkg", "LibGit2/online")
+
+
 def cmd_select(a):
     """Narrow a listed and partitioned suite to what a run asked for: some
     tests, as one shard, or some of its shards.  A name picks the test of
     that name and those under it (LinearAlgebra, LinearAlgebra/matmul and
-    the rest).  The seed stays the suite's."""
+    the rest), or one of NAMED_ONLY_TESTS.  The seed stays the suite's."""
     tests = read_lines(os.path.join(a.from_dir, "tests.txt"))
     shard_files = {}
     for path in glob.glob(os.path.join(a.from_dir, "shard-*.txt")):
@@ -343,12 +349,15 @@ def cmd_select(a):
         for n in names:
             n = n.strip("/")
             hit = [t for t in tests if t == n or t.startswith(n + "/")]
+            if not hit and n in NAMED_ONLY_TESTS:
+                hit = [n]
             if not hit:
                 unknown.append(n)
             picked.update(hit)
         if unknown:
             die("not in the suite's list: %s" % " ".join(unknown))
-        tests = [t for t in tests if t in picked]
+        tests = [t for t in tests if t in picked] + \
+                [t for t in NAMED_ONLY_TESTS if t in picked and t not in tests]
         shards = {1: tests}
     else:
         missing = [k for k in wanted if k not in shard_files]

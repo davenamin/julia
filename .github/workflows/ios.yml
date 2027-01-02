@@ -45,6 +45,8 @@ name: iOS port
 #   tests             Only these test sets of the IOS_CODEGEN=0 suite, on one
 #                     runner, and not the simulator build with codegen: an
 #                     hour to check a fix rather than the whole suite's three.
+#                     Pkg and LibGit2/online, which the suite leaves out as
+#                     `make test` does, run when named.
 #   reuse_build_from  No build at all: the suite's shards run on the build an
 #                     earlier run of this workflow made (while GitHub keeps
 #                     its ios-sim-nocodegen-suite artifact, three days), with
@@ -109,7 +111,7 @@ on:
         type: boolean
         default: false
       tests:
-        description: 'Only these IOS_CODEGEN=0 suite tests, space separated (LinearAlgebra means all of LinearAlgebra/...); skips the simulator build with codegen'
+        description: 'Only these IOS_CODEGEN=0 suite tests, space separated (LinearAlgebra means all of LinearAlgebra/...; Pkg and LibGit2/online, which the suite leaves out, when named); skips the simulator build with codegen'
         type: string
         default: ''
       reuse_build_from:
@@ -1440,8 +1442,9 @@ jobs:
       # separated).  Profile has taken 116 to 137 minutes interpreted, and
       # SparseArrays/sparsevector 145 (run 50641625264).  With room to
       # finish, a timeout of theirs fails the job, where listing their
-      # timeouts as known would excuse a hang in them too.
-      IOS_TEST_TIMEOUT_FOR: Profile=210 SparseArrays/sparsevector=210
+      # timeouts as known would excuse a hang in them too.  Pkg, which runs
+      # only when named (`tests`), takes 15 to 25 minutes compiled.
+      IOS_TEST_TIMEOUT_FOR: Profile=210 SparseArrays/sparsevector=210 Pkg=260
       # No test set starts past this point, and every one still running is
       # cut off by it, so results upload inside the job's timeout.
       IOS_TEST_BUDGET_MINUTES: 270
