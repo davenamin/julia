@@ -561,6 +561,14 @@ merge has to look at even if it never builds for iOS:
   ms, and now takes 1 ms; the cache grew from 1.0 to 1.6 MB and took 0.15 s
   longer to make.  Stock Julia with `--pkgimages=no` also keeps the code
   invalid; this is done only without codegen.
+- Without codegen, `--trace-compile` and `@trace_compile` leave out code
+  that an image, a package cache included, was loaded with (`gf.c`).  The
+  first call to such code "compiles" it by handing its precompiled source to
+  the interpreter, with nothing inferred, and each call was reported as a
+  `precompile` statement that would have added nothing.  A julia started
+  interactively listed each method its REPL ran from REPL's cache (`REPL`'s
+  `precompilation.jl`, which expects none); a package image's code is compiled
+  and is not reported either.
 - For that optimized code: the interpreter raises an error at a `ReturnNode`
   without a value, which marks code inference found unreachable and where
   compiled code traps, rather than dereference the missing value; and

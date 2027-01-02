@@ -3787,7 +3787,11 @@ jl_code_instance_t *jl_compile_method_internal(jl_method_instance_t *mi, size_t 
             // Something went wrong. Bail to the fallback path.
             codeinst = NULL;
         }
-        else if (did_compile && codeinst->owner == jl_nothing) {
+        else if (did_compile && codeinst->owner == jl_nothing &&
+                 // Without codegen, compiling code that an image (a package cache) was
+                 // loaded with only gives that code to the interpreter: it was
+                 // precompiled, and nothing is inferred or compiled now
+                 !(jl_get_LLVM_VERSION() == 0 && jl_object_in_image((jl_value_t*)codeinst))) {
             record_precompile_statement(mi, compile_time, is_recompile);
         }
         JL_GC_POP();
