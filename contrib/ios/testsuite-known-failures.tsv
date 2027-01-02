@@ -104,8 +104,6 @@ InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:700	codegen	code_llvm/
 InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:701	codegen	code_llvm/code_native, which need the code generator
 InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:702	codegen	code_llvm/code_native, which need the code generator
 InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:703	codegen	code_llvm/code_native, which need the code generator
-InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:798 (outside @test)	ios	clipboard() runs pbcopy, which iOS does not have; in the simulator the host's pbcopy runs and finds no pasteboard
-InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:804 (outside @test)	ios	clipboard() runs pbcopy, which iOS does not have; in the simulator the host's pbcopy runs and finds no pasteboard
 InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:884 (outside @test)	codegen	code_llvm/code_native, which need the code generator
 InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:980	codegen	code_llvm/code_native, which need the code generator
 InteractiveUtils	stdlib/InteractiveUtils/test/runtests.jl:983	codegen	code_llvm/code_native, which need the code generator

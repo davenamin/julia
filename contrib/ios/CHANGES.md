@@ -298,6 +298,9 @@ directory is separate from `deps/patches/` because the two namespaces overlap
 - `Profile` prints the directory Julia's frameworks are in as `@julialib` on
   iOS, as it prints `lib` elsewhere: each of Julia's libraries ships there as
   a framework of its own, and none is under `lib`.
+- `InteractiveUtils` — `clipboard` copies to and pastes from UIKit's general
+  pasteboard on iOS, through the Objective-C runtime.  It ran `pbcopy` and
+  `pbpaste`, as on macOS, which iOS does not have.
 - `stdlib/patches/Downloads-ios-precompile-guard.patch` — guards `Downloads.jl`'s
   top-level precompile workload with `if Base.generating_output()` so loading
   `Downloads` (and therefore `Pkg`) from source in interpreter-only /

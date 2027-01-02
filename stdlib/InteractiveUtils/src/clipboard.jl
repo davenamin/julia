@@ -6,7 +6,8 @@
     has_system_clipboard() -> Bool
 
 Return `true` if the operating system has a clipboard mechanism available.
-On macOS and Windows this is always `true`. On Linux and FreeBSD, it checks
+On macOS and Windows this is always `true`. On iOS, it checks that UIKit's
+`UIPasteboard` can be loaded. On Linux and FreeBSD, it checks
 for the presence of `xclip`, `xsel`, or `wl-copy` (from `wl-clipboard`).
 On other systems, returns `false`.
 
@@ -17,7 +18,71 @@ See also [`clipboard`](@ref).
 """
 function has_system_clipboard end
 
-if Sys.isapple()
+if Base.IOS
+    # iOS has no pbcopy or pbpaste: use UIKit's general pasteboard, through the
+    # Objective-C runtime.  The strings pass as counted UTF-8 bytes, so that NUL
+    # characters survive the round trip, as they do through pbcopy and pbpaste.
+    const libobjc = "/usr/lib/libobjc.A.dylib"
+    const UIKit = "/System/Library/Frameworks/UIKit.framework/UIKit"
+    const NSUTF8StringEncoding = UInt(4)
+    objc_class(name) = ccall((:objc_getClass, libobjc), Ptr{Cvoid}, (Cstring,), name)
+    objc_sel(name) = ccall((:sel_registerName, libobjc), Ptr{Cvoid}, (Cstring,), name)
+    function uipasteboard()
+        Libc.Libdl.dlopen(UIKit; throw_error=false) === nothing && return C_NULL
+        return objc_class("UIPasteboard")
+    end
+    has_system_clipboard() = uipasteboard() != C_NULL
+    function general_pasteboard()
+        cls = uipasteboard()
+        cls == C_NULL && error("clipboard: UIKit's UIPasteboard is not available")
+        pb = ccall((:objc_msgSend, libobjc), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}),
+                   cls, objc_sel("generalPasteboard"))
+        pb == C_NULL && error("clipboard: there is no general pasteboard")
+        return pb
+    end
+    function clipboard(x)
+        s = sprint(print, x)::String
+        pool = ccall((:objc_autoreleasePoolPush, libobjc), Ptr{Cvoid}, ())
+        try
+            pb = general_pasteboard()
+            str = ccall((:objc_msgSend, libobjc), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}),
+                        objc_class("NSString"), objc_sel("alloc"))
+            str = ccall((:objc_msgSend, libobjc), Ptr{Cvoid},
+                        (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{UInt8}, UInt, UInt),
+                        str, objc_sel("initWithBytes:length:encoding:"),
+                        s, sizeof(s), NSUTF8StringEncoding)
+            str == C_NULL && throw(ArgumentError("clipboard: the string is not valid UTF-8"))
+            ccall((:objc_msgSend, libobjc), Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
+                  pb, objc_sel("setString:"), str)
+            ccall((:objc_msgSend, libobjc), Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}), str, objc_sel("release"))
+        finally
+            ccall((:objc_autoreleasePoolPop, libobjc), Cvoid, (Ptr{Cvoid},), pool)
+        end
+        nothing
+    end
+    function clipboard()
+        pool = ccall((:objc_autoreleasePoolPush, libobjc), Ptr{Cvoid}, ())
+        try
+            pb = general_pasteboard()
+            str = ccall((:objc_msgSend, libobjc), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}),
+                        pb, objc_sel("string"))
+            # an empty pasteboard, or one without text (e.g. an image), reads as ""
+            str == C_NULL && return ""
+            data = ccall((:objc_msgSend, libobjc), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}, UInt),
+                         str, objc_sel("dataUsingEncoding:"), NSUTF8StringEncoding)
+            data == C_NULL && return ""
+            len = ccall((:objc_msgSend, libobjc), UInt, (Ptr{Cvoid}, Ptr{Cvoid}),
+                        data, objc_sel("length"))
+            len == 0 && return ""
+            bytes = ccall((:objc_msgSend, libobjc), Ptr{UInt8}, (Ptr{Cvoid}, Ptr{Cvoid}),
+                          data, objc_sel("bytes"))
+            return unsafe_string(bytes, len)
+        finally
+            ccall((:objc_autoreleasePoolPop, libobjc), Cvoid, (Ptr{Cvoid},), pool)
+        end
+    end
+
+elseif Sys.isapple()
     has_system_clipboard() = true
     function clipboard(x)
         pbcopy_cmd = `pbcopy`
