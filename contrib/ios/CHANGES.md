@@ -516,6 +516,17 @@ merge has to look at even if it never builds for iOS:
   `Compiler/abioverride`, `Compiler/AbstractInterpreter`'s `InvokeInterp`,
   and CompilerDevTools, whose interpreter runs everything this way, all
   failed on it.
+- A package cache made without codegen saves that source compressed, as
+  compiled Julia saves a code instance's source (`jl_compress_precompile_inferred`,
+  `staticdata_utils.c`).  It saved the live `CodeInfo`, which made the cache
+  larger (59 KB, now 39 KB, for a package that runs one `push!` while it is
+  precompiled) and left out the roots that compressing it adds to another
+  module's method, tagged with the package: the cache saves those only with
+  compressed code (`precompile`).  Loading the cache decompresses the source
+  when the code instance is first called.  Code that compresses to IR that
+  is not relocatable, which a cache drops, is saved as before; and in the
+  process making the cache, code saved compressed runs its lowered code from
+  then on (in `atexit` hooks, say).
 - For that optimized code: the interpreter raises an error at a `ReturnNode`
   without a value, which marks code inference found unreachable and where
   compiled code traps, rather than dereference the missing value; and

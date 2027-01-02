@@ -1255,6 +1255,34 @@ precompile_test_harness("package cache without codegen") do dir
     end
 end
 
+# without codegen, code run while making a package cache is saved compressed, with the roots it adds
+# to another module's method tagged with the package, as compiled Julia saves it
+precompile_test_harness("compressed code and its roots without codegen") do dir
+    write(joinpath(dir, "NoCodegenRoots.jl"),
+          """
+          module NoCodegenRoots
+          struct Y end
+          @noinline f(dest) = @noinline push!(dest, Y())
+          callf() = f(Y[])
+          callf()
+          end
+          """)
+    script = """
+        pushfirst!(LOAD_PATH, $(repr(dir))); pushfirst!(DEPOT_PATH, $(repr(dir)))
+        Base.compilecache(Base.PkgId("NoCodegenRoots"))
+        using NoCodegenRoots
+        const M = NoCodegenRoots
+        const m = which(push!, (Vector{T} where T, Any))
+        const key = Base.module_build_id(M) % UInt64
+        const blocks = isdefined(m, :root_blocks) ? m.root_blocks : UInt64[]
+        const mi = only(Iterators.filter(mi -> mi.specTypes === Tuple{typeof(push!), Vector{M.Y}, M.Y}, Base.specializations(m)))
+        print(any(i -> blocks[i] == key, 1:2:length(blocks)), " ", any(r -> r === Memory{M.Y}, m.roots), " ",
+              mi.cache.inferred isa String, " ", M.callf() == [M.Y()])
+        """
+    cmd = addenv(`$(Base.julia_cmd()) --startup-file=no -e $script`, "JULIA_LOAD_CODEGEN_LIB" => "0")
+    @test readchomp(cmd) == "true true true true"
+end
+
 # without codegen, a code instance of an external AbstractInterpreter runs, interpreted, the source given to the JIT for it
 precompile_test_harness("external code instance without codegen") do dir
     write(joinpath(dir, "ExternalCINoCodegen.jl"),

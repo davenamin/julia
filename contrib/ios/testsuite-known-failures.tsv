@@ -303,25 +303,22 @@ p7zip_jll	stdlib/p7zip_jll/test/runtests.jl:6	not-shipped	the 7z executable: iOS
 path	test/path.jl:366	simulator	homedir() without HOME asks the passwd database, which has no entry for the runner's uid
 precompile	test/precompile.jl:677	pkgimages	no object cache (.dylib) is made without codegen
 precompile	test/precompile.jl:895	interpreter	ci.inferred is not kept as compressed IR when nothing is compiled (stock --compile=min agrees)
-precompile	test/precompile.jl:930	interpreter	Memory{T} roots that inferring push! for a package's types adds to the method, tagged with that package; interpreted, those calls infer nothing, so none are added (stock --compile=min agrees)
-precompile	test/precompile.jl:931	interpreter	Memory{T} roots that inferring push! for a package's types adds to the method, tagged with that package; interpreted, those calls infer nothing, so none are added (stock --compile=min agrees)
-precompile	test/precompile.jl:933	interpreter	Memory{T} roots that inferring push! for a package's types adds to the method, tagged with that package; interpreted, those calls infer nothing, so none are added (stock --compile=min agrees)
-precompile	test/precompile.jl:1718	pkgimages	expects a valid code instance for callq after the method it calls is redefined later in the package: a package image re-infers what precompiling invalidated while compiling its native code, a .ji without native code keeps it invalid (stock 1.13.5 with --pkgimages=no fails both)
-precompile	test/precompile.jl:1720	pkgimages	expects a valid code instance for callqnc after the method it calls is redefined later in the package: a package image re-infers what precompiling invalidated while compiling its native code, a .ji without native code keeps it invalid (stock 1.13.5 with --pkgimages=no fails both)
-precompile	test/precompile.jl:2530	pkgimages	no object cache (.dylib) is made without codegen
-precompile	test/precompile.jl:2618	pkgimages	a cache with no object file records opt_level 0 (base/loading.jl)
-precompile	test/precompile.jl:2669	pkgimages	no native code is loaded with a cache, so a precompiled Core method has no invoke pointer
-precompile	test/precompile.jl:2960	codegen	a package that uses llvmcall
-precompile	test/precompile.jl:3023	codegen	a child julia loading a package whose llvmcalls load relocatable Julia globals (new in 1.13.6): llvmcall, which needs the code generator
-precompile	test/precompile.jl:3134	interpreter	calling a macro interpreted caches a specialization of it, and the file has expanded big"..." by then (stock --compile=min agrees)
-precompile	test/precompile.jl:4393	codegen	--output-o writes native code, which needs the code generator
-precompile	test/precompile.jl:4394	codegen	--output-o writes native code, which needs the code generator
-precompile	test/precompile.jl:4395	codegen	--output-o writes native code, which needs the code generator
-precompile	test/precompile.jl:4398	codegen	--output-o writes native code, which needs the code generator
-precompile	test/precompile.jl:4406	codegen	--output-o writes native code, which needs the code generator
-precompile	test/precompile.jl:4414	codegen	--output-o writes native code, which needs the code generator
-precompile	test/precompile.jl:4424	codegen	--output-o writes native code, which needs the code generator
-precompile	test/precompile_utils.jl:6 (outside @test)	codegen	loading a package whose top level runs llvmcall: precompiling it ends with "`llvmcall` requires the compiler" (llvmcall validation, after its test/precompile.jl:2960)
+precompile	test/precompile.jl:1746	pkgimages	expects a valid code instance for callq after the method it calls is redefined later in the package: a package image re-infers what precompiling invalidated while compiling its native code, a .ji without native code keeps it invalid (stock 1.13.5 with --pkgimages=no fails both)
+precompile	test/precompile.jl:1748	pkgimages	expects a valid code instance for callqnc after the method it calls is redefined later in the package: a package image re-infers what precompiling invalidated while compiling its native code, a .ji without native code keeps it invalid (stock 1.13.5 with --pkgimages=no fails both)
+precompile	test/precompile.jl:2558	pkgimages	no object cache (.dylib) is made without codegen
+precompile	test/precompile.jl:2646	pkgimages	a cache with no object file records opt_level 0 (base/loading.jl)
+precompile	test/precompile.jl:2697	pkgimages	no native code is loaded with a cache, so a precompiled Core method has no invoke pointer
+precompile	test/precompile.jl:2988	codegen	a package that uses llvmcall
+precompile	test/precompile.jl:3051	codegen	a child julia loading a package whose llvmcalls load relocatable Julia globals (new in 1.13.6): llvmcall, which needs the code generator
+precompile	test/precompile.jl:3162	interpreter	calling a macro interpreted caches a specialization of it, and the file has expanded big"..." by then (stock --compile=min agrees)
+precompile	test/precompile.jl:4421	codegen	--output-o writes native code, which needs the code generator
+precompile	test/precompile.jl:4422	codegen	--output-o writes native code, which needs the code generator
+precompile	test/precompile.jl:4423	codegen	--output-o writes native code, which needs the code generator
+precompile	test/precompile.jl:4426	codegen	--output-o writes native code, which needs the code generator
+precompile	test/precompile.jl:4434	codegen	--output-o writes native code, which needs the code generator
+precompile	test/precompile.jl:4442	codegen	--output-o writes native code, which needs the code generator
+precompile	test/precompile.jl:4452	codegen	--output-o writes native code, which needs the code generator
+precompile	test/precompile_utils.jl:6 (outside @test)	codegen	loading a package whose top level runs llvmcall: precompiling it ends with "`llvmcall` requires the compiler" (llvmcall validation, after its test/precompile.jl:2988)
 ranges	test/ranges.jl:2117	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 ranges	test/ranges.jl:2118	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 ranges	test/ranges.jl:2650 (outside @test, from test/ranges.jl:2666)	codegen	code_llvm/code_native, which need the code generator

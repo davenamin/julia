@@ -146,6 +146,44 @@ JL_DLLEXPORT void jl_finalize_precompile_inferred(int8_t cleanup_keep_ir)
     }
 }
 
+// Without codegen, the source given to the JIT (see codegen-stubs.c) stays on the code
+// instance as its `inferred`, uncompressed, for the interpreter to run. Save that source
+// to a cache without native code compressed, as compiled Julia saves it: the cache is
+// smaller, and the roots it adds to another package's method, tagged with this package,
+// are saved with it (jl_queue_for_serialization_ records those for compressed code only).
+// Code that compresses to non-relocatable IR is left as it is, since a cache drops that.
+// In this process, a code instance whose source is compressed runs its lowered code.
+static void jl_compress_precompile_inferred(void)
+{
+    if (newly_inferred == NULL)
+        return;
+    jl_value_t *compressed = NULL;
+    JL_GC_PUSH1(&compressed);
+    size_t n = jl_array_nrows(newly_inferred);
+    for (size_t i = 0; i < n; i++) {
+        jl_code_instance_t *ci = (jl_code_instance_t*)jl_array_ptr_ref(newly_inferred, i);
+        if (ci == NULL || ci->owner != jl_nothing)
+            continue; // foreign interpreters own their cached IR
+        jl_value_t *inferred = jl_atomic_load_relaxed(&ci->inferred);
+        if (inferred == NULL || !jl_is_code_info(inferred))
+            continue;
+        jl_method_instance_t *mi = jl_get_ci_mi(ci);
+        if (!jl_is_method(mi->def.value))
+            continue; // toplevel code retains its inferred IR
+        jl_method_t *m = mi->def.method;
+        if (m->source == NULL)
+            continue; // optimized opaque closures can't reconstruct their IR
+        JL_GC_PROMISE_ROOTED(inferred); // kept by ci, which newly_inferred holds
+        compressed = (jl_value_t*)jl_compress_ir(m, (jl_code_info_t*)inferred);
+        size_t len = jl_string_len(compressed);
+        if (len == 0 || !jl_string_data(compressed)[len - 1])
+            continue;
+        jl_atomic_store_release(&ci->inferred, compressed);
+        jl_gc_wb(ci, compressed);
+    }
+    JL_GC_POP();
+}
+
 static jl_array_t *queue_external_cis(jl_array_t *list, jl_query_cache *query_cache);
 
 JL_DLLEXPORT jl_array_t* jl_compute_new_ext_cis(void)
