@@ -673,13 +673,26 @@ def run_one(a, test, timeout, logdir):
     log_path = os.path.join(logdir, safe + ".log")
     args = (["--seed=%s" % a.seed] if a.seed else []) + [test]
     cmd = harness_cmd(a, depot, args)
+    env = child_env(tmpdir)
+    if test in NAMED_ONLY_TESTS:
+        # These are the suites that use the network, and they expect Pkg to
+        # use it too, as stock julia's does.  julia_ios_init sets Pkg offline
+        # unless told otherwise (an app's default, see APPSTORE.md), and
+        # offline, Pkg installs no registry, so nearly all of Pkg's tests
+        # failed to find a package.  A development build opts out the same way.
+        env["SIMCTL_CHILD_JULIA_PKG_OFFLINE"] = "false"
+        # Pkg's tests send Pkg's own output to devnull unless given a folder
+        # for it, where they write Pkg.log.
+        verbose = os.path.join(logdir, safe + ".output")
+        os.makedirs(verbose, exist_ok=True)
+        env["SIMCTL_CHILD_JULIA_TEST_VERBOSE_LOGS_DIR"] = verbose
     t0 = time.monotonic()
     timed_out = False
     with open(log_path, "wb") as out:
         out.write(("$ " + " ".join(cmd) + "\n").encode())
         out.flush()
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out,
-                                stderr=subprocess.STDOUT, env=child_env(tmpdir))
+                                stderr=subprocess.STDOUT, env=env)
         try:
             rc = proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:

@@ -833,7 +833,11 @@ push.  A run started by hand, which no push cancels, can do less: run only
 some tests as one shard (`tests`), run an earlier run's suite on its build
 with none of its own (`reuse_build_from`, with `shards` to pick some), or
 wait less than three hours for a dropped job's last try
-(`retry_wait_minutes`).
+(`retry_wait_minutes`).  Only such a run names `Pkg` and `LibGit2/online`,
+the suites that use the network, as `make test` leaves them out; they run
+with `JULIA_PKG_OFFLINE=false`, as a development build opts out of the
+offline default that `julia_ios_init` gives an app.  Offline, Pkg installs no
+registry, and nearly every Pkg test failed to find a package.
 
 The simulator is the only place iOS-targeted code executes in CI, and what
 it shows has a boundary.  It defines `TARGET_OS_IPHONE`, so everything behind
