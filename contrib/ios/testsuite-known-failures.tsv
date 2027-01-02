@@ -148,7 +148,6 @@ Profile	stdlib/Profile/test/runtests.jl:295	codegen	@juliasrc: C frames are name
 REPL	stdlib/REPL/test/precompilation.jl:43	pkgimages	REPL has no native code, so starting it interprets and traces thousands of methods
 REPL	stdlib/REPL/test/repl.jl:247	codegen	the trace of shell mode's parse error has one frame fewer than compiled code's, so it numbers its frames one digit narrower: a frame of the system image's native code lists the frames inlined into it (here the two `shell_parse` calls in the REPL's callback) only from the debug information the code generator's library reads (in an interpreted REPL, as under stock --compile=min with --pkgimages=no, nothing is inlined)
 Random	stdlib/Random/test/runtests.jl:812	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-SHA	timeout	slow	outlives the 150-minute limit interpreted
 SparseArrays/fixed	stdlib/SparseArrays/test/fixed.jl:78	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 SparseArrays/fixed	stdlib/SparseArrays/test/fixed.jl:82	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 SparseArrays/fixed	stdlib/SparseArrays/test/fixed.jl:87	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)

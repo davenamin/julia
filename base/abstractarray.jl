@@ -1012,6 +1012,24 @@ function copyto!(dest::AbstractArray, dstart::Integer, src, sstart::Integer, n::
             sstart,") is < 1")))
         throw(BoundsError(dest, dstart:dmax))
     end
+    if src isa Tuple
+        # Index a tuple rather than iterate it as below.  Compiled, the two are
+        # alike, but interpreted, iterating up to `sstart` is a loop, and the
+        # iterators wrapping the tuple hold it, so each step copies all of it
+        sstart - 1 > length(src) && throw(ArgumentError(LazyString(
+            "source has fewer elements than required, ",
+            "expected at least ",sstart,", got ",length(src))))
+        sstart - 1 == length(src) && throw(ArgumentError(LazyString(
+            "source has fewer elements than required, ",
+            "expected at least ",sstart," got ", sstart-1)))
+        i, j = Int(dstart), Int(sstart)
+        m = min(Int(n), length(src) - j + 1)
+        for k = 0:m-1
+            @inbounds dest[i+k] = src[j+k]
+        end
+        i + m - 1 < dmax && throw(BoundsError(dest, i + m - 1))
+        return dest
+    end
     y = iterate(src)
     for j = 1:(sstart-1)
         if y === nothing

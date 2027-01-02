@@ -2287,6 +2287,29 @@ end
     @test A == axes(A,1)
 end
 
+# copyto! with a tuple source and offsets indexes the tuple, with the generic method's errors
+@testset "copyto! with a Tuple src and offsets" begin
+    t = ntuple(i -> 10i, 5)
+    A = zeros(Int, 6)
+    @test copyto!(A, 2, t, 3, 3) === A
+    @test A == [0, 30, 40, 50, 0, 0]
+    @test copyto!(zeros(Int, 3), 1, t, UInt(5), 1) == [50, 0, 0]
+    @test copyto!(zeros(3), Int8(2), (1, 2.5, 3//1), 2, 2) == [0.0, 2.5, 3.0]
+    @test_throws "expected at least 6 got 5" copyto!(A, 1, t, 6, 1)
+    @test_throws "expected at least 8, got 5" copyto!(A, 1, t, 8, 1)
+    @test_throws "source start offset (0) is < 1" copyto!(A, 1, t, 0, 3)
+    @test_throws BoundsError(A, 5:7) copyto!(A, 5, t, 1, 3)
+    # the source runs out before n elements
+    @test_throws BoundsError(A, 3) copyto!(A, 1, t, 3, 4)
+    @test A[1:3] == [30, 40, 50]
+    long = ntuple(identity, 10_000)
+    B = Vector{Int}(undef, length(long))
+    for k in 1:64:length(long)
+        copyto!(B, k, long, k, min(64, length(long) - k + 1))
+    end
+    @test B == 1:length(long)
+end
+
 @testset "reshape with Integer sizes" begin
     @test reshape(1:4, big(2), big(2)) == reshape(1:4, 2, 2)
     a = [1 2 3; 4 5 6]

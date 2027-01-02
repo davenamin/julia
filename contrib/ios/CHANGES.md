@@ -657,6 +657,14 @@ merge has to look at even if it never builds for iOS:
   proportion to the vector's length, and filling a vector that way took
   quadratic time: `rounding.jl` spent its 150 minutes building its 82680
   samples.
+- `copyto!(dest, dstart, src, sstart, n)` (`base/abstractarray.jl`) indexes
+  a tuple `src`, with the errors it gave.  It iterated the tuple from its
+  first element up to `sstart`, and then through iterators that hold the
+  tuple: compiled, that is as fast, but interpreted, each call walked the
+  tuple's head again, and each element copied the whole tuple out of its
+  iterator.  `SHA.update!` copies a tuple 64 bytes at a time, so hashing
+  `SHA`'s test tuple of a million bytes never finished in its 150 minutes;
+  `sha256` of it now takes 23 seconds under `--compile=min`.
 - A `ccall` thunk (`emit_plt_thunk`, `ccall.cpp`) built for AArch64 Darwin
   marks its call `tail`.  Elsewhere the call is `musttail`, which LLVM
   rejected there (JuliaLang/julia#44107), so the thunk kept a frame of its
