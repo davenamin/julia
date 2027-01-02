@@ -581,6 +581,15 @@ merge has to look at even if it never builds for iOS:
   `Dates.parse(DateTime, "02/15/1996 25:00", dateformat"mm/dd/yyyy HH:MM")`
   with `--compiled-modules=no --compile=min`, which is how Dates loads on
   iOS.
+- Lowering (`jlfrontend.scm`) keeps a top-level macro call's expansion
+  inside the line of the call.  Lowered on its own, as `include` lowers each
+  statement, the expansion was spliced into the thunk's body, so its first
+  line, from the file that defines the macro, took the place of the call's:
+  a trace through a failing top-level `@test` read `top-level scope @
+  file.jl:539`, the line of the `quote` in `Test.jl`, whatever line the test
+  was on.  Stock 1.13 does the same.  A call inside a block or a function
+  was not affected, since its expansion is lowered as a nested block,
+  inlined into the line it is on; a top-level one now is too.
 - `StackTraces.lookup(::InterpreterIP)` gives an interpreted method's frame
   its `MethodInstance` as `linfo`, as upstream's later rewrite of it does.
   It gave the method's `CodeInfo`, which `show_spec_linfo` prints as

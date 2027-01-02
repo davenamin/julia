@@ -175,7 +175,7 @@ TOML	stdlib/TOML/test/toml_test.jl:96 (outside @test)	not-shipped	its test data,
 Unicode	stdlib/Unicode/test/runtests.jl:288	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
 Zstd_jll	stdlib/Zstd_jll/test/runtests.jl:5 (outside @test)	not-shipped	the zstd executable: iOS ships no build of it
 arrayops	test/arrayops.jl:2808	interpreter	an @allocated/@allocations bound met by compiled code; interpreted code allocates (stock --compile=min fails these too)
-backtrace	test/backtrace.jl:387 (outside @test, from test/backtrace.jl:361)	codegen	llvmcall, which needs the code generator
+backtrace	test/backtrace.jl:410 (outside @test, from test/backtrace.jl:384)	codegen	llvmcall, which needs the code generator
 binaryplatforms	test/binaryplatforms.jl:302	not-shipped	libgfortran: iOS ships no build of it
 bitset	test/bitset.jl:73	interpreter	an @allocated bound of 400 bytes that compiled code meets (128); interpreting the block's inferred code allocates 400 (stock --compile=min, interpreting lowered code: 5536).  It met the bound while callees of more than 4 statements were called rather than inlined; at INTERPRETED_MAX_INLINE_NATIVE_STMTS = 32 the BitSet code inlined into the block boxes its intermediate values
 boundscheck	test/boundscheck.jl:5 (outside @test)	codegen	the --check-bounds=auto child stops at boundscheck_exec.jl:275, whose code_llvm needs the code generator; boundscheck.jl runs boundscheck_exec.jl in a child per --check-bounds value, and the child stops at its first failure

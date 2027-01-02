@@ -122,7 +122,12 @@
                (th (julia-lower1
                     `(lambda () ()
                              (scope-block
-                              ,(blockify ex lno)))
+                              ;; a block, such as a macro's expansion, stays inside the
+                              ;; line it was written at: spliced in, its first line,
+                              ;; from the macro's own file, would take that line's place
+                              ,(if (and lno (pair? ex) (eq? (car ex) 'block) (pair? (cdr ex)))
+                                   `(block ,lno ,ex)
+                                   (blockify ex lno))))
                     file line)))
           (if (and (null? (cdadr (caddr th)))
                    (and (length= (lam:body th) 2)

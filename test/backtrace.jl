@@ -246,6 +246,29 @@ let trace = try
     @test trace[1].line in (2, 3)
 end
 
+# A macro called at top level from another file leaves the top-level frame at its call
+let m = Module()
+    include_string(m, """
+        macro catch_trace()
+            quote
+                nothing
+                try
+                    error("boom")
+                catch
+                    stacktrace(catch_backtrace())
+                end
+            end
+        end
+        """, "macro_file")
+    trace = include_string(m, "\n\n\n\n\n\n@catch_trace\n", "caller_file")
+    i = findfirst(sf -> sf.func === Symbol("top-level scope"), trace)
+    @test trace[i].file === :caller_file
+    @test trace[i].line == 7
+    @test trace[i-1].func === Symbol("macro expansion")
+    @test trace[i-1].file === :macro_file
+    @test trace[i-1].line == 5
+end
+
 # issue #45171
 linenum = @__LINE__; function f45171(;kwarg = true)
     1
