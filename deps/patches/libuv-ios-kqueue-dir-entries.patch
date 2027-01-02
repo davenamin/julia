@@ -1,0 +1,285 @@
+From 4011db40f2fab4e0c663493698e75f77121aeffd Mon Sep 17 00:00:00 2001
+From: Julia iOS port <noreply@localhost>
+Date: Sat, 2 Jan 2027 07:22:49 +0000
+Subject: [PATCH] unix,kqueue: name the entries that changed in a directory
+ watch on iOS
+
+iOS has no FSEvents, so libuv watches a directory with kqueue, whose events
+say only that the directory changed; F_GETPATH then names the directory
+itself rather than the entry that appeared, went or was replaced.  Keep a
+sorted list of a watched directory's entries (in the handle's realpath
+field, which only the FSEvents backend uses otherwise), read it again on
+each NOTE_WRITE, and report each entry that differs as UV_RENAME, as the
+FSEvents and inotify backends do.  An event whose entries changed and
+changed back before they were read is reported without a name.  What is
+left of an event is about the directory itself and is named for it, as
+before.
+---
+ src/unix/kqueue.c | 219 +++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 218 insertions(+), 1 deletion(-)
+
+diff --git a/src/unix/kqueue.c b/src/unix/kqueue.c
+index 33a1153..6c70890 100644
+--- a/src/unix/kqueue.c
++++ b/src/unix/kqueue.c
+@@ -50,6 +50,189 @@
+ 
+ static void uv__fs_event(uv_loop_t* loop, uv__io_t* w, unsigned int fflags);
+ 
++#if defined(__APPLE__) && TARGET_OS_IPHONE
++/* iOS has no FSEvents, so a directory is watched with kqueue, whose events say
++ * only that the directory changed; F_GETPATH then names the directory itself.
++ * To name the entries that changed, as FSEvents and inotify do, a directory
++ * watch keeps a list of the directory's entries and compares it with a new one
++ * on each NOTE_WRITE.  The list is kept in the handle's `realpath` field, which
++ * only the FSEvents backend uses otherwise.
++ */
++#define UV__KQUEUE_DIR_ENTRIES 1
++#include <dirent.h>
++
++typedef struct {
++  char* name;
++  ino_t ino;
++} uv__dir_entry_t;
++
++typedef struct {
++  size_t count;
++  uv__dir_entry_t* entries;
++} uv__dir_entries_t;
++
++
++static void uv__dir_entries_free(uv__dir_entries_t* list) {
++  size_t i;
++
++  if (list == NULL)
++    return;
++
++  for (i = 0; i < list->count; i++)
++    uv__free(list->entries[i].name);
++
++  uv__free(list->entries);
++  uv__free(list);
++}
++
++
++static int uv__dir_entry_cmp(const void* a, const void* b) {
++  return strcmp(((const uv__dir_entry_t*) a)->name,
++                ((const uv__dir_entry_t*) b)->name);
++}
++
++
++/* The entries of the directory open as `fd`, sorted by name, or NULL. */
++static uv__dir_entries_t* uv__dir_entries_read(int fd) {
++  uv__dir_entries_t* list;
++  uv__dir_entry_t* entries;
++  struct dirent* dent;
++  size_t capacity;
++  DIR* dir;
++  int dfd;
++
++  /* A descriptor of its own, so that reading does not move the watched one's
++   * offset and closedir() does not close it.
++   */
++  dfd = openat(fd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
++  if (dfd == -1)
++    return NULL;
++
++  dir = fdopendir(dfd);
++  if (dir == NULL) {
++    uv__close_nocheckstdio(dfd);
++    return NULL;
++  }
++
++  list = uv__malloc(sizeof(*list));
++  if (list == NULL)
++    goto fail;
++
++  list->count = 0;
++  list->entries = NULL;
++  capacity = 0;
++
++  for (;;) {
++    errno = 0;
++    dent = readdir(dir);
++    if (dent == NULL) {
++      if (errno != 0)
++        goto fail;
++      break;
++    }
++
++    if (strcmp(dent->d_name, ".") == 0 || strcmp(dent->d_name, "..") == 0)
++      continue;
++
++    if (list->count == capacity) {
++      capacity = capacity == 0 ? 16 : 2 * capacity;
++      entries = uv__realloc(list->entries, capacity * sizeof(*entries));
++      if (entries == NULL)
++        goto fail;
++      list->entries = entries;
++    }
++
++    list->entries[list->count].name = uv__strdup(dent->d_name);
++    if (list->entries[list->count].name == NULL)
++      goto fail;
++    list->entries[list->count].ino = dent->d_ino;
++    list->count++;
++  }
++
++  closedir(dir);
++
++  if (list->count > 1)
++    qsort(list->entries, list->count, sizeof(*list->entries), uv__dir_entry_cmp);
++
++  return list;
++
++fail:
++  closedir(dir);
++  uv__dir_entries_free(list);
++  return NULL;
++}
++
++
++/* Report, as UV_RENAME, each entry that appeared in, went from, or was replaced
++ * in the watched directory since its entries were last read, and keep the new
++ * list.  Returns -1 if the entries could not be read, 1 if a callback stopped
++ * the handle, and 0 otherwise.
++ */
++static int uv__fs_event_dir_entries(uv_fs_event_t* handle) {
++  uv__dir_entries_t* old;
++  uv__dir_entries_t* new;
++  const char* name;
++  int reported;
++  size_t i;
++  size_t j;
++  int fd;
++  int c;
++
++  fd = handle->event_watcher.fd;
++  new = uv__dir_entries_read(fd);
++  if (new == NULL)
++    return -1;
++
++  /* Neither list is the handle's while the callbacks run, so that one that
++   * stops the handle frees neither.
++   */
++  old = (uv__dir_entries_t*) handle->realpath;
++  handle->realpath = NULL;
++
++  reported = 0;
++  i = 0;
++  j = 0;
++  while (i < old->count || j < new->count) {
++    if (i == old->count)
++      c = 1;
++    else if (j == new->count)
++      c = -1;
++    else
++      c = strcmp(old->entries[i].name, new->entries[j].name);
++
++    if (c < 0) {
++      name = old->entries[i++].name;
++    } else if (c > 0) {
++      name = new->entries[j++].name;
++    } else {
++      name = new->entries[j].name;
++      if (old->entries[i++].ino == new->entries[j++].ino)
++        continue;
++    }
++
++    reported = 1;
++    handle->cb(handle, name, UV_RENAME, 0);
++    if (handle->event_watcher.fd != fd)
++      break;
++  }
++
++  /* The entries changed, but back again before they were read. */
++  if (!reported)
++    handle->cb(handle, NULL, UV_RENAME, 0);
++
++  uv__dir_entries_free(old);
++
++  if (handle->event_watcher.fd != fd || handle->realpath != NULL) {
++    /* A callback stopped the handle, or restarted it. */
++    uv__dir_entries_free(new);
++    return 1;
++  }
++
++  handle->realpath = (char*) new;
++  return 0;
++}
++#endif /* defined(__APPLE__) && TARGET_OS_IPHONE */
++
+ 
+ int uv__kqueue_init(uv_loop_t* loop) {
+   loop->backend_fd = kqueue();
+@@ -436,6 +619,25 @@ static void uv__fs_event(uv_loop_t* loop, uv__io_t* w, unsigned int fflags) {
+ 
+   handle = container_of(w, uv_fs_event_t, event_watcher);
+ 
++#if defined(UV__KQUEUE_DIR_ENTRIES)
++  /* A directory watch names the entries that changed; what is left of the
++   * event is about the directory itself, and is named for it, as below.
++   */
++  if (handle->realpath != NULL && (fflags & NOTE_WRITE)) {
++    switch (uv__fs_event_dir_entries(handle)) {
++    case 1:
++      return;
++    case 0:
++      fflags &= ~(NOTE_WRITE | NOTE_EXTEND);
++      if ((fflags & (NOTE_ATTRIB | NOTE_RENAME | NOTE_DELETE | NOTE_REVOKE)) == 0)
++        goto rearm;
++      break;
++    default:
++      break;
++    }
++  }
++#endif
++
+   if (fflags & (NOTE_ATTRIB | NOTE_EXTEND))
+     events = UV_CHANGE;
+   else
+@@ -475,6 +677,9 @@ static void uv__fs_event(uv_loop_t* loop, uv__io_t* w, unsigned int fflags) {
+   if (handle->event_watcher.fd == -1)
+     return;
+ 
++#if defined(UV__KQUEUE_DIR_ENTRIES)
++rearm:
++#endif
+   /* Watcher operates in one-shot mode, re-arm it. */
+   fflags = NOTE_ATTRIB | NOTE_WRITE  | NOTE_RENAME
+          | NOTE_DELETE | NOTE_EXTEND | NOTE_REVOKE;
+@@ -497,7 +702,8 @@ int uv_fs_event_start(uv_fs_event_t* handle,
+                       const char* path,
+                       unsigned int flags) {
+   int fd;
+-#if defined(__APPLE__) && MAC_OS_X_VERSION_MAX_ALLOWED >= 1070
++#if (defined(__APPLE__) && MAC_OS_X_VERSION_MAX_ALLOWED >= 1070) || \
++    defined(UV__KQUEUE_DIR_ENTRIES)
+   struct stat statbuf;
+ #endif
+ 
+@@ -547,6 +753,12 @@ int uv_fs_event_start(uv_fs_event_t* handle,
+ fallback:
+ #endif /* #if defined(__APPLE__) && MAC_OS_X_VERSION_MAX_ALLOWED >= 1070 */
+ 
++#if defined(UV__KQUEUE_DIR_ENTRIES)
++  handle->realpath = NULL;
++  if (uv__fstat(fd, &statbuf) == 0 && S_ISDIR(statbuf.st_mode))
++    handle->realpath = (char*) uv__dir_entries_read(fd);
++#endif
++
+   uv__handle_start(handle);
+   uv__io_init(&handle->event_watcher, uv__fs_event, fd);
+   uv__io_start(handle->loop, &handle->event_watcher, POLLIN);
+@@ -578,6 +790,11 @@ int uv_fs_event_stop(uv_fs_event_t* handle) {
+     handle->event_watcher.fd = -1;
+   }
+ 
++#if defined(UV__KQUEUE_DIR_ENTRIES)
++  uv__dir_entries_free((uv__dir_entries_t*) handle->realpath);
++  handle->realpath = NULL;
++#endif
++
+   uv__free(handle->path);
+   handle->path = NULL;
+ 

@@ -56,6 +56,7 @@ Almost every change is conditional on `IOS=1` in the build or on the
 | `src/interpreter-ccall.c` | Apple ARM64 `ccall` dispatcher, named `llvmcall` intrinsic table, and 512-slot static `@cfunction` trampoline pool for interpreted code (no libffi, no writable-executable memory). |
 | `deps/patches/llvm-libunwind-ios-public-dyld-api.patch` | Replaces a private dyld call in libunwind with public API. |
 | `deps/patches/libgit2-ios-openssl-sectrust.patch` | Verifies libgit2 OpenSSL TLS peer certificates with Apple `SecTrustEvaluateWithError` on iOS (replacing deprecated SecureTransport). |
+| `deps/patches/libuv-ios-kqueue-dir-entries.patch` | Names the entry that changed in a directory watched on iOS, where libuv has no FSEvents and kqueue names only the directory. |
 | `deps/tools/objconv-fix-alignment.sh` | Wrapper for the OpenBLAS ILP64 symbol-suffixing step; restores the archive member alignment Apple's linker requires. |
 | `stdlib/patches/Downloads-ios-precompile-guard.patch` | Guards `Downloads.jl`'s top-level precompile workload with `Base.generating_output()` so `using Pkg` / `using Downloads` avoids unnecessary load-time work when loaded from source. |
 | `stdlib/patches/Pkg-spawn-free-gzip.patch` | In-process gzip and zstd decompression for Pkg; its precompile workloads run only where it can spawn. |
@@ -195,6 +196,14 @@ fixes:
   not `<sys/random.h>`.
 - `CompilerSupportLibraries` is skipped: iOS has no GCC runtime libraries,
   and the rule would copy the host's.
+- libuv watches a directory on iOS with kqueue, as iOS has no FSEvents, and a
+  kqueue event says only that the directory changed: libuv named every event
+  for the directory itself, so `watch_folder` and `FolderMonitor` never said
+  which file had appeared or gone.
+  `deps/patches/libuv-ios-kqueue-dir-entries.patch` keeps a list of a watched
+  directory's entries, reads it again on each change, and reports each entry
+  that appeared, went or was replaced, as FSEvents and inotify do.  Only an
+  iOS build compiles it (`TARGET_OS_IPHONE`).
 
 `deps/tools/stdlib-external.mk` gains a `source-patched` step that applies
 `stdlib/patches/<Name>-*.patch` to an external stdlib after extraction.  The

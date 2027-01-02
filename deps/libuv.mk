@@ -19,8 +19,15 @@ ifneq ($(CLDFLAGS)$(SANITIZE_LDFLAGS),)
 $(LIBUV_BUILDDIR)/build-configured: LDFLAGS:=$(LDFLAGS) $(CLDFLAGS) $(SANITIZE_LDFLAGS)
 endif
 
+LIBUV_SRC_PATH := $(SRCCACHE)/$(LIBUV_SRC_DIR)
+
+# Only an iOS build compiles what this changes (TARGET_OS_IPHONE).
+$(LIBUV_SRC_PATH)/libuv-ios-kqueue-dir-entries.patch-applied: $(LIBUV_SRC_PATH)/source-extracted
+	cd $(LIBUV_SRC_PATH) && patch -p1 -f < $(SRCDIR)/patches/libuv-ios-kqueue-dir-entries.patch
+	echo 1 > $@
+
 ifeq ($(OS), emscripten)
-$(LIBUV_BUILDDIR)/build-configured: $(SRCCACHE)/$(LIBUV_SRC_DIR)/source-extracted
+$(LIBUV_BUILDDIR)/build-configured: $(SRCCACHE)/$(LIBUV_SRC_DIR)/source-extracted $(LIBUV_SRC_PATH)/libuv-ios-kqueue-dir-entries.patch-applied
 	mkdir -p $(dir $@)
 	cd $(dir $@) && cmake -E env \
 		CMAKE_C_FLAGS="-pthread" \
@@ -33,7 +40,7 @@ $(LIBUV_BUILDDIR)/build-compiled: $(LIBUV_BUILDDIR)/build-configured
 	emmake $(MAKE) -C $(dir $<) $(UV_MFLAGS)
 	echo 1 > $@
 else
-$(LIBUV_BUILDDIR)/build-configured: $(SRCCACHE)/$(LIBUV_SRC_DIR)/source-extracted
+$(LIBUV_BUILDDIR)/build-configured: $(SRCCACHE)/$(LIBUV_SRC_DIR)/source-extracted $(LIBUV_SRC_PATH)/libuv-ios-kqueue-dir-entries.patch-applied
 	touch -c $(SRCCACHE)/$(LIBUV_SRC_DIR)/aclocal.m4 # touch a few files to prevent autogen from getting called
 	touch -c $(SRCCACHE)/$(LIBUV_SRC_DIR)/Makefile.in
 	touch -c $(SRCCACHE)/$(LIBUV_SRC_DIR)/configure
@@ -74,7 +81,7 @@ check-libuv: $(LIBUV_BUILDDIR)/build-checked
 ifeq ($(USE_CROSS_FLISP), 1)
 HOST_LIBUV_BUILDDIR := $(BUILDDIR)/host-$(LIBUV_SRC_DIR)
 
-$(HOST_LIBUV_BUILDDIR)/build-configured: $(SRCCACHE)/$(LIBUV_SRC_DIR)/source-extracted
+$(HOST_LIBUV_BUILDDIR)/build-configured: $(SRCCACHE)/$(LIBUV_SRC_DIR)/source-extracted $(LIBUV_SRC_PATH)/libuv-ios-kqueue-dir-entries.patch-applied
 	touch -c $(SRCCACHE)/$(LIBUV_SRC_DIR)/aclocal.m4
 	touch -c $(SRCCACHE)/$(LIBUV_SRC_DIR)/Makefile.in
 	touch -c $(SRCCACHE)/$(LIBUV_SRC_DIR)/configure
