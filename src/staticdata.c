@@ -3411,6 +3411,9 @@ JL_DLLEXPORT void jl_create_system_image(void **_native_data, jl_array_t *workli
                 newly_inferred = NULL;
             *_native_data = jl_create_native(NULL, 0, 1, jl_atomic_load_acquire(&jl_world_counter), NULL, suppress_precompile ? (jl_array_t*)jl_an_empty_vec_any : worklist, 0, module_init_order, ext_foreign_cis);
         }
+        else if (!suppress_precompile && jl_get_LLVM_VERSION() == 0) {
+            jl_infer_precompile_worklist(worklist, module_init_order);
+        }
         jl_write_header_for_incremental(f, worklist, mod_array, udeps, srctextpos, &checksumpos);
         if (emit_split) {
             checksumpos_ff = write_header(ff, 1);

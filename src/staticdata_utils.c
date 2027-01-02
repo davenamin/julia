@@ -184,6 +184,51 @@ static void jl_compress_precompile_inferred(void)
     JL_GC_POP();
 }
 
+// A package image infers again, as it compiles, the code that the package invalidated
+// while it was precompiled, with the rest of the code it compiles (compile_and_emit_native
+// lists that code and infers it). A cache without native code keeps the inferred code that
+// runs in its place, so infer the same code for it, which loading the cache then need not
+// infer again. Nothing is compiled: the code it lists is dropped.
+static void jl_infer_precompile_worklist(jl_array_t *worklist, jl_array_t *module_init_order)
+{
+    if (jl_compile_and_emit_func == NULL)
+        return;
+    jl_task_t *ct = jl_current_task;
+    size_t last_age = ct->world_age;
+    jl_value_t **fargs;
+    JL_GC_PUSHARGS(fargs, 9);
+#ifdef _P64
+    jl_value_t *jl_array_ulong_type = jl_array_uint64_type;
+#else
+    jl_value_t *jl_array_ulong_type = jl_array_uint32_type;
+#endif
+    jl_array_t *worlds = jl_alloc_array_1d(jl_array_ulong_type, 1);
+    fargs[1] = (jl_value_t*)worlds;
+    jl_array_data(worlds, size_t)[0] = jl_atomic_load_acquire(&jl_world_counter);
+    fargs[0] = jl_compile_and_emit_func;
+    fargs[2] = jl_box_uint8(0); // not trimmed
+    fargs[3] = jl_true; // external linkage, as for a package image
+    fargs[4] = (jl_value_t*)worklist;
+    fargs[5] = jl_nothing;
+    fargs[6] = jl_false;
+    fargs[7] = module_init_order ? (jl_value_t*)module_init_order : jl_nothing;
+    // the cache lists the external code it saves from newly_inferred instead
+    // (jl_compute_new_ext_cis), foreign code included
+    fargs[8] = (jl_value_t*)jl_alloc_vec_any(0);
+    JL_TRY {
+        ct->world_age = jl_typeinf_world;
+        jl_apply(fargs, 9);
+        ct->world_age = last_age;
+    }
+    JL_CATCH {
+        ct->world_age = last_age;
+        jl_printf((JL_STREAM*)STDERR_FILENO, "WARNING: inferring the code a package image would compile failed, so the cache keeps only what precompiling inferred:\n");
+        jl_static_show((JL_STREAM*)STDERR_FILENO, jl_current_exception(ct));
+        jl_printf((JL_STREAM*)STDERR_FILENO, "\n");
+    }
+    JL_GC_POP();
+}
+
 static jl_array_t *queue_external_cis(jl_array_t *list, jl_query_cache *query_cache);
 
 JL_DLLEXPORT jl_array_t* jl_compute_new_ext_cis(void)

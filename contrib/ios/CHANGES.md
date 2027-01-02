@@ -548,6 +548,19 @@ merge has to look at even if it never builds for iOS:
   is not relocatable, which a cache drops, is saved as before; and in the
   process making the cache, code saved compressed runs its lowered code from
   then on (in `atexit` hooks, say).
+- Before it is saved, a package cache made without codegen infers the code a
+  package image would compile (`jl_infer_precompile_worklist`,
+  `staticdata_utils.c`, which runs `compile_and_emit_native` and drops the
+  code it lists).  A package image does that inference as it compiles, and so
+  infers again the code that the package invalidated while it was
+  precompiled: a method it redefines after calling code that uses it, or a
+  method of another package's function that it adds.  A cache without
+  native code kept that code invalid, so loading it inferred the code again
+  at its first call (`precompile`).  In a package that adds a `+` method that
+  300 small functions of its dependency call, the first call took 112 to 136
+  ms, and now takes 1 ms; the cache grew from 1.0 to 1.6 MB and took 0.15 s
+  longer to make.  Stock Julia with `--pkgimages=no` also keeps the code
+  invalid; this is done only without codegen.
 - For that optimized code: the interpreter raises an error at a `ReturnNode`
   without a value, which marks code inference found unreachable and where
   compiled code traps, rather than dereference the missing value; and
